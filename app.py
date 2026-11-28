@@ -497,8 +497,7 @@ hr {{ border-color: var(--line) !important; }}
     [data-testid="stChatMessage"] {{ padding: 14px !important; }}
 }}
 
-/* ── 2.0 visual polish ─────────────────────────────────────────────── */[data-testid="stAppViewBlockContainer"] {{    max-width: 980px !important;    padding-top: 1.5rem !important;
-    padding-bottom: 7rem !important;
+/* ── 2.0 visual polish ─────────────────────────────────────────────── */[data-testid="stAppViewBlockContainer"] {{    max-width: 980px !important;    padding-top: 1.5rem !important;    padding-bottom: 7rem !important;
 }}
 [data-testid="stSidebarContent"] {{ padding: 1.1rem .75rem 2rem !important; }}
 [data-testid="stSidebar"] {{
@@ -997,8 +996,7 @@ input:focus,textarea:focus,[role="combobox"]:focus {
 }.st-key-quick_actions .stButton>button::after { color: var(--ml-cyan) !important; }
 .source-badge {  background: rgba(85,217,245,.09) !important;
   border: 1px solid rgba(85,217,245,.2) !important;  color: #9beaf7 !important; border-radius: 999px !important;
-}
-.mentorloop-back {
+}.mentorloop-back {
   background: rgba(255,255,255,.05) !important;
   color: var(--ml-text) !important; border: 1px solid var(--ml-border) !important;
 }
@@ -1495,9 +1493,9 @@ Select your grade to get started</div></div>
         )
         if st.button("Get Started →", use_container_width=True, type="primary"):            # Store pending grade and flip to loading screen — no selectbox shown
             st.session_state._pending_grade = int(grade.split()[1])
-            st.session_state.grade_loading  = True            st.rerun()
+            st.session_state.grade_loading = True
+            st.rerun()
     st.stop()
-
 # =============================================================================
 # PDF LOADING
 # =============================================================================
@@ -1997,8 +1995,7 @@ def generate_questions(question, chunks, grade, history, stream_ph=None):
         src = chunks[0]["file"]    else:
         context_instruction = (
             f"No specific textbook content is available. "
-            f"Generate realistic, curriculum-appropriate questions based on your knowledge of: {topic_info}"
-        )
+            f"Generate realistic, curriculum-appropriate questions based on your knowledge of: {topic_info}"        )
         src = None
 
     messages = [
