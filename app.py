@@ -497,8 +497,7 @@ hr {{ border-color: var(--line) !important; }}
     [data-testid="stChatMessage"] {{ padding: 14px !important; }}
 }}
 
-/* ── 2.0 visual polish ─────────────────────────────────────────────── */[data-testid="stAppViewBlockContainer"] {{
-    max-width: 980px !important;
+/* ── 2.0 visual polish ─────────────────────────────────────────────── */[data-testid="stAppViewBlockContainer"] {{    max-width: 980px !important;
     padding-top: 1.5rem !important;
     padding-bottom: 7rem !important;
 }}
@@ -997,8 +996,7 @@ input:focus,textarea:focus,[role="combobox"]:focus {
   border-color: rgba(146,117,255,.5) !important;
   box-shadow: 0 16px 34px rgba(80,65,170,.2) !important;
 }.st-key-quick_actions .stButton>button::after { color: var(--ml-cyan) !important; }
-.source-badge {
-  background: rgba(85,217,245,.09) !important;
+.source-badge {  background: rgba(85,217,245,.09) !important;
   border: 1px solid rgba(85,217,245,.2) !important;
   color: #9beaf7 !important; border-radius: 999px !important;
 }
@@ -1497,8 +1495,7 @@ Select your grade to get started</div></div>
         grade = st.selectbox(
             "Grade", [f"Grade {i}" for i in range(1, 11)],            index=5, label_visibility="collapsed"
         )
-        if st.button("Get Started →", use_container_width=True, type="primary"):
-            # Store pending grade and flip to loading screen — no selectbox shown
+        if st.button("Get Started →", use_container_width=True, type="primary"):            # Store pending grade and flip to loading screen — no selectbox shown
             st.session_state._pending_grade = int(grade.split()[1])
             st.session_state.grade_loading  = True
             st.rerun()
@@ -1511,79 +1508,109 @@ def get_allowed_grades(grade):
     return [grade, grade + 1] if grade < 10 else [grade]
 
 def grade_matches_file(fname, allowed_grades):
-    name = fname.lower().replace(".pdf", "")
-    for g in allowed_grades:
-        if any(p in name for p in [
-            str(g), f"grade{g}", f"grade_{g}", f"class{g}",
-            f"std{g}", f"g{g}", f"{g}th", f"{g}st", f"{g}nd", f"{g}rd"
-        ]):
-            return True
-    return False
+    # Match whole grade numbers, not any occurrence of a digit inside a filename.
+    name = os.path.splitext(os.path.basename(fname))[0].lower()
+    return any(re.search(rf"(?<!\\d){g}(?!\\d)", name) for g in allowed_grades)
 
-def extract_pdf(fname):
+@st.cache_resource(show_spinner=False)
+def extract_pdf(fname, file_mtime, file_size):
+    """Extract searchable text from one textbook; cached per unchanged file."""
     chunks = []
+    doc = None
     try:
         doc = fitz.open(fname)
         for page_num, page in enumerate(doc):
-            try:
-                blocks = page.get_text("dict")["blocks"]
-                lines  = []
-                for block in blocks:
-                    if block.get("type") == 0:
-                        for line in block.get("lines", []):
-                            words   = []
-                            prev_x1 = None
-                            for span in line.get("spans", []):
-                                span_text = span.get("text","").strip()
-                                if not span_text:
-                                    continue
-                                if prev_x1 is not None:
-                                    gap = span["origin"][0] - prev_x1
-                                    if gap > 2:
-                                        words.append(" ")
-                                words.append(span_text)
-                                prev_x1 = span["bbox"][2]
-                            line_text = "".join(words).strip()
-                            if line_text:
-                                lines.append(line_text)
-                text = "\n".join(lines).strip()
-            except Exception:
-                text = page.get_text().strip()
-
+            # Plain text extraction avoids the expensive full block/span dictionary.
+            text = page.get_text("text", sort=True).strip()
             if len(text) > 60:
-                text  = re.sub(r'([a-z])([A-Z])', r'\1 \2', text)
-                text  = re.sub(r'([.!?,;:])([A-Za-z])', r'\1 \2', text)
-                words = set(re.sub(r'[^a-z0-9 ]',' ',text.lower()).split())
+                text = re.sub(r'([a-z])([A-Z])', r'\\1 \\2', text)
+                text = re.sub(r'([.!?,;:])([A-Za-z])', r'\\1 \\2', text)
+                words = set(re.sub(r'[^a-z0-9 ]', ' ', text.lower()).split())
                 chunks.append({
-                    "text":  text[:1500],
+                    "text": text[:1500],
                     "words": words,
-                    "file":  fname,
-                    "page":  page_num + 1
+                    "file": fname,
+                    "page": page_num + 1
                 })
-        doc.close()
     except Exception as e:
-        print(f"PDF error {fname}: {e}")
+        print(f"PDF error {fname}: {type(e).__name__}: {e}")
+    finally:
+        if doc is not None:
+            doc.close()
     return chunks
 
-@st.cache_resource(show_spinner=False)
 def load_all_pdfs(grade):
-    allowed     = get_allowed_grades(grade)
-    pdf_files   = [f for f in os.listdir(".") if f.endswith(".pdf")]
+    allowed = get_allowed_grades(grade)
+    pdf_files = sorted(
+        f for f in os.listdir(".")
+        if f.lower().endswith(".pdf") and os.path.isfile(f)
+    )
     grade_files = [f for f in pdf_files if grade_matches_file(f, allowed)]
-    if not grade_files:
-        grade_files = pdf_files
+
+    # Avoid indexing duplicate *_Sci aliases when their base PDF is present.
+    available = set(pdf_files)
+    grade_files = [
+        f for f in grade_files
+        if not (
+            f.lower().endswith("_sci.pdf")
+            and f[:-8] + ".pdf" in available
+            and os.path.getsize(f[:-8] + ".pdf") == os.path.getsize(f)
+        )
+    ]
+
     all_chunks = []
-    with ThreadPoolExecutor(max_workers=4) as ex:
-        futures = {ex.submit(extract_pdf, f): f for f in grade_files}
-        for future in as_completed(futures):
-            all_chunks.extend(future.result())
+    with st.status(
+        f"📚 Loading textbooks for Grade {grade}…",
+        expanded=True
+    ) as textbook_status:
+        if not grade_files:
+            textbook_status.update(
+                label=f"No textbook PDFs found for Grade {grade}",
+                state="complete",
+                expanded=False
+            )
+            return []
+
+        progress = st.progress(0)
+        detail = st.empty()
+        detail.caption(f"Found {len(grade_files)} matching textbook files.")
+        with ThreadPoolExecutor(max_workers=min(6, len(grade_files))) as ex:
+            futures = {}
+            for fname in grade_files:
+                stat = os.stat(fname)
+                futures[ex.submit(
+                    extract_pdf, fname, stat.st_mtime, stat.st_size
+                )] = fname
+
+            completed = 0
+            for future in as_completed(futures):
+                fname = futures[future]
+                try:
+                    all_chunks.extend(future.result())
+                except Exception as e:
+                    print(f"Textbook indexing failed for {fname}: {e}")
+                completed += 1
+                progress.progress(completed / len(grade_files))
+                detail.caption(
+                    f"Indexed {completed}/{len(grade_files)} books · {fname}"
+                )
+
+        progress.empty()
+        detail.empty()
+        textbook_status.update(
+            label=f"✅ Textbooks ready · {len(grade_files)} books, {len(all_chunks)} searchable pages",
+            state="complete",
+            expanded=False
+        )
     return all_chunks
 
-# Load textbooks on the first academic question, not during app startup.
-# This lets the chat interface render immediately while keeping textbook search available.
-PDF_CHUNKS = []
-if "pdf_chunks_loaded" not in st.session_state:
-    st.session_state.pdf_chunks_loaded = False
+# Wait for the selected grade's textbooks before rendering the rest of the app.
+PDF_CHUNKS = load_all_pdfs(st.session_state.grade)
+if not PDF_CHUNKS:
+    st.warning(
+        f"No searchable textbook text was found for Grade {st.session_state.grade}. "
+        "The tutor can still answer using its AI knowledge."
+    )
 
 # =============================================================================
 # SESSION STATE
@@ -1997,8 +2024,7 @@ def generate_questions(question, chunks, grade, history, stream_ph=None):
         {
             "role": "user",
             "content": (
-                f"Topic info: {topic_info}\n\n"
-                f"{context_instruction}\n\n"
+                f"Topic info: {topic_info}\n\n"                f"{context_instruction}\n\n"
                 f"Student request: {question}\n\nGenerate the questions now:"
             )
         }
@@ -2177,7 +2203,6 @@ def answer_from_wiki(question):
 # MAIN PIPELINE
 # =============================================================================
 def smartloop(question, grade, history, thinking_ph, stream_ph=None):
-    global PDF_CHUNKS
 
     # A grade written in the request takes priority for that answer only.
     target_grade = requested_grade(question) or grade
@@ -2189,17 +2214,6 @@ def smartloop(question, grade, history, thinking_ph, stream_ph=None):
             if stream_ph:
                 stream_ph.markdown(ans)
             return ans, tier, None
-
-    # Defer the expensive textbook scan until the student actually asks something.
-    # The main interface can therefore render without waiting for every PDF to parse.
-    if not st.session_state.get("pdf_chunks_loaded", False):
-        update_phase(thinking_ph, "📚 Loading textbooks for your first question")
-        try:
-            PDF_CHUNKS = load_all_pdfs(grade)
-        except Exception as e:
-            print(f"Textbook loading error: {e}")
-            PDF_CHUNKS = []
-        st.session_state.pdf_chunks_loaded = True
 
     update_phase(thinking_ph, "Understanding question")
     intent = understand_intent(question, history)
