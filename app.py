@@ -2945,7 +2945,12 @@ if q:
                 lesson_prompt, st.session_state.grade, messages[:-1],
                 thinking_ph, stream_ph
             )
-            source = "Uploaded file · " + str(source or "document")
+            if web_context and uploaded_files:
+                source = "Uploaded files + opened web links · " + str(source or "document")
+            elif web_context:
+                source = "Opened webpage · " + str(source or "AI knowledge")
+            else:
+                source = "Uploaded file · " + str(source or "document")
         else:
             lesson_prompt = q
             if st.session_state.lesson_mode:
