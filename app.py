@@ -497,8 +497,7 @@ hr {{ border-color: var(--line) !important; }}
     [data-testid="stChatMessage"] {{ padding: 14px !important; }}
 }}
 
-/* ── 2.0 visual polish ─────────────────────────────────────────────── */[data-testid="stAppViewBlockContainer"] {{    max-width: 980px !important;
-    padding-top: 1.5rem !important;
+/* ── 2.0 visual polish ─────────────────────────────────────────────── */[data-testid="stAppViewBlockContainer"] {{    max-width: 980px !important;    padding-top: 1.5rem !important;
     padding-bottom: 7rem !important;
 }}
 [data-testid="stSidebarContent"] {{ padding: 1.1rem .75rem 2rem !important; }}
@@ -997,8 +996,7 @@ input:focus,textarea:focus,[role="combobox"]:focus {
   box-shadow: 0 16px 34px rgba(80,65,170,.2) !important;
 }.st-key-quick_actions .stButton>button::after { color: var(--ml-cyan) !important; }
 .source-badge {  background: rgba(85,217,245,.09) !important;
-  border: 1px solid rgba(85,217,245,.2) !important;
-  color: #9beaf7 !important; border-radius: 999px !important;
+  border: 1px solid rgba(85,217,245,.2) !important;  color: #9beaf7 !important; border-radius: 999px !important;
 }
 .mentorloop-back {
   background: rgba(255,255,255,.05) !important;
@@ -1497,8 +1495,7 @@ Select your grade to get started</div></div>
         )
         if st.button("Get Started →", use_container_width=True, type="primary"):            # Store pending grade and flip to loading screen — no selectbox shown
             st.session_state._pending_grade = int(grade.split()[1])
-            st.session_state.grade_loading  = True
-            st.rerun()
+            st.session_state.grade_loading  = True            st.rerun()
     st.stop()
 
 # =============================================================================
@@ -1510,7 +1507,7 @@ def get_allowed_grades(grade):
 def grade_matches_file(fname, allowed_grades):
     # Match whole grade numbers, not any occurrence of a digit inside a filename.
     name = os.path.splitext(os.path.basename(fname))[0].lower()
-    return any(re.search(rf"(?<!\\d){g}(?!\\d)", name) for g in allowed_grades)
+    return any(re.search(rf"(?<!\d){g}(?!\d)", name) for g in allowed_grades)
 
 @st.cache_resource(show_spinner=False)
 def extract_pdf(fname, file_mtime, file_size):
@@ -1523,8 +1520,8 @@ def extract_pdf(fname, file_mtime, file_size):
             # Plain text extraction avoids the expensive full block/span dictionary.
             text = page.get_text("text", sort=True).strip()
             if len(text) > 60:
-                text = re.sub(r'([a-z])([A-Z])', r'\\1 \\2', text)
-                text = re.sub(r'([.!?,;:])([A-Za-z])', r'\\1 \\2', text)
+                text = re.sub(r'([a-z])([A-Z])', r'\1 \2', text)
+                text = re.sub(r'([.!?,;:])([A-Za-z])', r'\1 \2', text)
                 words = set(re.sub(r'[^a-z0-9 ]', ' ', text.lower()).split())
                 chunks.append({
                     "text": text[:1500],
@@ -1997,8 +1994,7 @@ def generate_questions(question, chunks, grade, history, stream_ph=None):
             f"Use the following textbook content as the basis for your questions:\n\n"
             f"{context}\n\nGenerate questions that test understanding of this content."
         )
-        src = chunks[0]["file"]
-    else:
+        src = chunks[0]["file"]    else:
         context_instruction = (
             f"No specific textbook content is available. "
             f"Generate realistic, curriculum-appropriate questions based on your knowledge of: {topic_info}"
