@@ -976,6 +976,15 @@ def call_vision_llm(question, image_bytes, mime_type, grade, history=None, strea
     return None, None
 
 
+def prepare_image_for_vision(image_bytes):
+    """Normalize and downsize uploads before sending them to a vision API."""
+    image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+    image.thumbnail((1800, 1800))
+    buffer = io.BytesIO()
+    image.save(buffer, format="JPEG", quality=86, optimize=True)
+    return buffer.getvalue(), "image/jpeg"
+
+
 def make_local_image_preview(image_bytes):
     """Compress a small preview so the conversation can persist in browser storage."""
     try:
@@ -2209,6 +2218,13 @@ if q:
     messages = st.session_state.chats[st.session_state.current_chat]
     image_bytes = uploaded_image.getvalue() if uploaded_image is not None and not suggested_q else None
     image_mime = uploaded_image.type if uploaded_image is not None and not suggested_q else None
+    if image_bytes:
+        try:
+            image_bytes, image_mime = prepare_image_for_vision(image_bytes)
+        except Exception as exc:
+            st.error(f"That image could not be opened. Try a PNG, JPG or WEBP image. ({exc})")
+            image_bytes = None
+            image_mime = None
     image_preview = make_local_image_preview(image_bytes) if image_bytes else None
     user_message = {"role": "user", "content": q}
     if image_preview:
