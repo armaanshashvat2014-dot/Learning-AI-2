@@ -1,6 +1,6 @@
 import streamlit as st
 import streamlit.components.v1 as components
-import re, os, time, itertools, json, hashlib, base64, io
+import re, os, time, itertools, json, hashlib, base64, io, tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import warnings, logging
 import wikipedia
@@ -1286,7 +1286,163 @@ def make_local_image_preview(image_bytes):
         return None
 
 
-def call_llm_short(prompt, max_tokens=60):
+# =============================================================================
+# FILE, DOCUMENT AND VIDEO READER
+# =============================================================================
+SUPPORTED_UPLOAD_TYPES = [
+    "png", "jpg", "jpeg", "webp",
+    "pdf", "txt", "md", "csv",
+    "docx", "pptx", "xlsx",
+    "mp4", "mov", "m4v", "webm", "avi"
+]
+MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+
+
+def _video_frames(upload):
+    """Sample a few representative video frames; never processes the full video as text."""
+    frames = []
+    temp_path = None
+    try:
+        import cv2
+        with tempfile.NamedTemporaryFile(suffix=os.path.splitext(upload.name)[1] or ".mp4", delete=False) as temp:
+            temp.write(upload.getvalue())
+            temp_path = temp.name
+        capture = cv2.VideoCapture(temp_path)
+        total = int(capture.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        fps = float(capture.get(cv2.CAP_PROP_FPS) or 0)
+        if total <= 0 or not capture.isOpened():
+            capture.release()
+            return frames, "Could not read video frames. Try MP4 or MOV."
+        duration = total / fps if fps > 0 else 0
+        sample_count = min(6, max(1, total))
+        positions = sorted(set(int(i * max(total - 1, 0) / max(sample_count - 1, 1)) for i in range(sample_count)))
+        for frame_index in positions:
+            capture.set(cv2.CAP_PROP_POS_FRAMES, frame_index)
+            ok, frame = capture.read()
+            if not ok:
+                continue
+            frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            pil_frame = Image.fromarray(frame)
+            pil_frame.thumbnail((720, 480))
+            timestamp = frame_index / fps if fps > 0 else 0
+            frames.append((pil_frame, f"{upload.name} · {timestamp:.1f}s"))
+        capture.release()
+        return frames, f"Sampled {len(frames)} frames from a {duration:.1f}-second video. Audio is not transcribed."
+    except Exception as exc:
+        return frames, f"Video processing failed: {type(exc).__name__}: {str(exc)[:180]}"
+    finally:
+        if temp_path and os.path.exists(temp_path):
+            try:
+                os.remove(temp_path)
+            except OSError:
+                pass
+
+
+def read_uploaded_material(uploads):
+    """Extract document text and build one contact sheet for images/video/scanned PDFs."""
+    text_sections = []
+    visual_items = []
+    file_notes = []
+    for upload in uploads or []:
+        name = upload.name
+        ext = os.path.splitext(name.lower())[1].lstrip(".")
+        raw = upload.getvalue()
+        if len(raw) > MAX_UPLOAD_BYTES:
+            file_notes.append(f"{name}: skipped because it exceeds the 50 MB per-file limit.")
+            continue
+        try:
+            if ext in {"png", "jpg", "jpeg", "webp"}:
+                image = Image.open(io.BytesIO(raw)).convert("RGB")
+                image.thumbnail((900, 700))
+                visual_items.append((image, name))
+                file_notes.append(f"{name}: image ready for visual analysis.")
+            elif ext == "pdf":
+                pdf = fitz.open(stream=raw, filetype="pdf")
+                page_text = []
+                for page_index, page in enumerate(pdf):
+                    extracted = page.get_text("text").strip()
+                    if extracted:
+                        page_text.append(f"[Page {page_index + 1}]\n{extracted}")
+                    elif page_index < 6:
+                        pix = page.get_pixmap(matrix=fitz.Matrix(1.15, 1.15), alpha=False)
+                        scan = Image.open(io.BytesIO(pix.tobytes("png"))).convert("RGB")
+                        scan.thumbnail((720, 900))
+                        visual_items.append((scan, f"{name} · scanned page {page_index + 1}"))
+                pdf.close()
+                if page_text:
+                    text_sections.append(f"DOCUMENT: {name}\n" + "\n\n".join(page_text))
+                file_notes.append(f"{name}: PDF processed.")
+            elif ext in {"txt", "md", "csv"}:
+                decoded = raw.decode("utf-8-sig", errors="replace")
+                text_sections.append(f"DOCUMENT: {name}\n{decoded[:18000]}")
+                file_notes.append(f"{name}: text data extracted.")
+            elif ext == "docx":
+                from docx import Document
+                doc = Document(io.BytesIO(raw))
+                paragraphs = [p.text for p in doc.paragraphs if p.text.strip()]
+                for table in doc.tables:
+                    paragraphs.append("\n".join(" | ".join(cell.text for cell in row.cells) for row in table.rows))
+                text_sections.append(f"DOCUMENT: {name}\n" + "\n".join(paragraphs)[:18000])
+                file_notes.append(f"{name}: Word text and tables extracted.")
+            elif ext == "pptx":
+                from pptx import Presentation
+                deck = Presentation(io.BytesIO(raw))
+                slides = []
+                for number, slide in enumerate(deck.slides, 1):
+                    bits = [shape.text for shape in slide.shapes if getattr(shape, "has_text_frame", False) and shape.text.strip()]
+                    if bits:
+                        slides.append(f"[Slide {number}]\n" + "\n".join(bits))
+                text_sections.append(f"DOCUMENT: {name}\n" + "\n\n".join(slides)[:18000])
+                file_notes.append(f"{name}: presentation text extracted.")
+            elif ext == "xlsx":
+                from openpyxl import load_workbook
+                workbook = load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
+                sheets = []
+                for sheet in workbook.worksheets:
+                    rows = []
+                    for row in sheet.iter_rows(values_only=True):
+                        values = [str(value) if value is not None else "" for value in row]
+                        if any(values):
+                            rows.append(" | ".join(values))
+                        if len(rows) >= 250:
+                            break
+                    sheets.append(f"[Sheet: {sheet.title}]\n" + "\n".join(rows))
+                workbook.close()
+                text_sections.append(f"DOCUMENT: {name}\n" + "\n\n".join(sheets)[:18000])
+                file_notes.append(f"{name}: spreadsheet cells extracted.")
+            elif ext in {"mp4", "mov", "m4v", "webm", "avi"}:
+                frames, note = _video_frames(upload)
+                visual_items.extend(frames)
+                file_notes.append(f"{name}: {note}")
+        except Exception as exc:
+            file_notes.append(f"{name}: could not read file ({type(exc).__name__}: {str(exc)[:160]}).")
+
+    document_context = "\n\n==========\n\n".join(text_sections)[:55000]
+    contact_sheet = None
+    if visual_items:
+        visual_items = visual_items[:12]
+        cell_w, cell_h = 480, 330
+        cols = 2
+        rows = (len(visual_items) + cols - 1) // cols
+        sheet = Image.new("RGB", (cols * cell_w, rows * cell_h), "#111827")
+        from PIL import ImageDraw
+        draw = ImageDraw.Draw(sheet)
+        for index, (item, label) in enumerate(visual_items):
+            item = item.convert("RGB")
+            item.thumbnail((cell_w - 20, cell_h - 52))
+            x = (index % cols) * cell_w + (cell_w - item.width) // 2
+            y = (index // cols) * cell_h + 8
+            sheet.paste(item, (x, y))
+            label_y = (index // cols) * cell_h + cell_h - 36
+            draw.text(((index % cols) * cell_w + 12, label_y), label[:62], fill="#f9fafb")
+        sheet.thumbnail((1800, 1800))
+        buffer = io.BytesIO()
+        sheet.save(buffer, format="JPEG", quality=84, optimize=True)
+        contact_sheet = buffer.getvalue()
+    return document_context, contact_sheet, file_notes
+
+
+def call_llm_short(prompt, max_tokens=60):def call_llm_short(prompt, max_tokens=60):
     return call_llm(
         [{"role":"user","content":prompt}],
         max_tokens=max_tokens, temperature=0
@@ -2485,57 +2641,76 @@ for message_index, msg in enumerate(messages):
 # =============================================================================
 # CHAT INPUT
 # =============================================================================
-st.markdown("#### 📷 Ask about a photo")
-uploaded_image = st.file_uploader(
-    "Add a photo, screenshot, worksheet or diagram",
-    type=["png", "jpg", "jpeg", "webp"],
-    key="smartloop_image_upload",
-    help="The image and your prompt are sent together to a vision-capable AI model. Images are not uploaded to this GitHub repository."
+st.markdown("#### 📎 Scan files, documents, photos & videos")
+uploaded_files = st.file_uploader(
+    "Add one or more files",
+    type=SUPPORTED_UPLOAD_TYPES,
+    accept_multiple_files=True,
+    key="smartloop_material_upload",
+    help="Supports PDF, DOCX, PPTX, XLSX, CSV, TXT, Markdown, images and common video formats. Up to 50 MB per file. Files are sent to the configured AI provider when you ask a question; they are not committed to GitHub."
 )
-if uploaded_image is not None:
-    st.image(uploaded_image, caption=f"Ready to analyse: {uploaded_image.name}", use_container_width=True)
-    st.caption("Now type your question in the chat box below—for example: “Solve question 4 and explain each step.”")
+if uploaded_files:
+    st.caption("Selected: " + " · ".join(f.name for f in uploaded_files))
+    st.info("Ask a question below, such as “Summarise this document”, “Explain slide 5”, “Find the trend in this spreadsheet”, or “Describe what happens in this video”.")
 
-typed_q = st.chat_input("Ask SmartLoop anything…")
+typed_q = st.chat_input("Ask SmartLoop about your files or anything else…")
 q = suggested_q or typed_q
 
 if q:
     messages = st.session_state.chats[st.session_state.current_chat]
-    image_bytes = uploaded_image.getvalue() if uploaded_image is not None and not suggested_q else None
-    image_mime = uploaded_image.type if uploaded_image is not None and not suggested_q else None
-    if image_bytes:
-        try:
-            image_bytes, image_mime = prepare_image_for_vision(image_bytes)
-        except Exception as exc:
-            st.error(f"That image could not be opened. Try a PNG, JPG or WEBP image. ({exc})")
-            image_bytes = None
-            image_mime = None
-    image_preview = make_local_image_preview(image_bytes) if image_bytes else None
+    document_context, visual_bytes, file_notes = read_uploaded_material(
+        uploaded_files if not suggested_q else []
+    )
+    for note in file_notes:
+        st.caption("📄 " + note)
+    visual_mime = "image/jpeg" if visual_bytes else None
+    image_preview = make_local_image_preview(visual_bytes) if visual_bytes else None
     user_message = {"role": "user", "content": q}
+    if uploaded_files:
+        user_message["attachments"] = [f.name for f in uploaded_files]
     if image_preview:
         user_message["image_preview"] = image_preview
     messages.append(user_message)
     with st.chat_message("user"):
         st.markdown(q)
-        if image_bytes:
-            st.image(image_bytes, caption="Image sent with this prompt", use_container_width=True)
+        if uploaded_files:
+            st.caption("📎 " + " · ".join(f.name for f in uploaded_files))
+        if visual_bytes:
+            st.image(visual_bytes, caption="Visual pages / sampled video frames sent for analysis", use_container_width=True)
     with st.chat_message("assistant"):
         thinking_ph = st.empty()
         stream_ph   = st.empty()
-        if image_bytes:
-            thinking_ph.markdown("🔎 Reading the image and matching it to your question…")
+        question_with_files = q
+        if document_context:
+            question_with_files += (
+                "\\n\\nREFERENCE MATERIAL EXTRACTED FROM THE ATTACHED FILES "
+                "(use this material as evidence; cite page/slide/sheet labels when present):\\n"
+                + document_context
+            )
+        if visual_bytes:
+            thinking_ph.markdown("🔎 Inspecting the attached visuals and matching them to your question…")
             ans, vision_source = call_vision_llm(
-                q, image_bytes, image_mime or "image/jpeg",
+                question_with_files, visual_bytes, visual_mime,
                 st.session_state.grade, messages[:-1], stream_ph
             )
-            tier, source = "vision", "Image analysis"
+            tier, source = "vision", "File and visual analysis"
             if not ans:
-                st.error("Image analysis failed. Provider diagnostics: " + str(vision_source))
-                ans = (
-                    "I couldn't complete the image analysis because the AI provider request failed. "
-                    "Your image was received; this is a provider/API issue, not a judgement about "
-                    "whether the text in the image is readable. Please try again in a moment."
+                st.error("Visual analysis failed. Provider diagnostics: " + str(vision_source))
+                ans = "The files were received, but the configured vision provider could not analyse the visual content. Check the provider diagnostics above."
+        elif document_context:
+            thinking_ph.markdown("📚 Reading your document and preparing an answer…")
+            lesson_prompt = question_with_files
+            if st.session_state.lesson_mode:
+                lesson_prompt += (
+                    "\\n\\nTEACH THIS AS AN INTERACTIVE MINI-LESSON. Include a curiosity hook, "
+                    "learning objectives, clear sections, an example, sample data where useful, "
+                    "a Try it activity, checkpoint questions, and a recap. Keep it appropriate for the selected grade."
                 )
+            ans, tier, source = smartloop(
+                lesson_prompt, st.session_state.grade, messages[:-1],
+                thinking_ph, stream_ph
+            )
+            source = "Uploaded file · " + str(source or "document")
         else:
             lesson_prompt = q
             if st.session_state.lesson_mode:
@@ -2559,7 +2734,7 @@ if q:
             ans = "Sorry, something went wrong. Please try again."
         stream_ph.markdown(ans)
         if tier == "vision":
-            st.caption("🖼️ Image understanding · " + str(source or "vision model"))
+            st.caption("🧠 Multimodal file analysis · " + str(source or "vision model"))
         else:
             show_badge(tier, source)
         visual = visualization_kind(q)
