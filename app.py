@@ -1,6 +1,6 @@
 import streamlit as st
 import streamlit.components.v1 as components
-import re, os, time, itertools, json, hashlib
+import re, os, time, itertools, json, hashlib, base64, io
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import warnings, logging
 import wikipedia
@@ -9,6 +9,7 @@ import requests
 from bs4 import BeautifulSoup
 from openai import OpenAI
 from google import genai
+from PIL import Image
 from streamlit_js_eval import streamlit_js_eval
 
 warnings.filterwarnings("ignore")
@@ -912,6 +913,85 @@ def call_llm(messages, max_tokens=900, temperature=0.3, stream_ph=None):
                 time.sleep(0.3)
     return None
 
+
+# =============================================================================
+# MULTIMODAL IMAGE ANSWER
+# =============================================================================
+def call_vision_llm(question, image_bytes, mime_type, grade, history=None, stream_ph=None):
+    """Send the student's prompt and image together to a vision-capable model."""
+    history_text = "\\n".join(
+        f"{'Student' if m.get('role') == 'user' else 'SmartLoop'}: {m.get('content', '')}"
+        for m in (history or [])[-4:]
+    )
+    prompt = (
+        f"You are SmartLoop AI, a careful academic tutor for Grade {grade}. "
+        "The student has attached an image and asked a question. Inspect the image itself, "
+        "read visible text, equations, labels, diagrams and tables, then answer the exact prompt. "
+        "If it is a worksheet, identify the relevant question and solve it with clear steps. "
+        "If handwriting or a detail is unclear, say exactly what is unclear rather than guessing. "
+        "Explain reasoning, show calculations where useful, and use the image as evidence. "
+        "Do not invent unreadable text.\n\n"
+        f"Recent conversation:\\n{history_text}\\n\\nStudent prompt: {question}"
+    )
+    if _google_cycle:
+        for _ in range(len(ALL_GOOGLE_KEYS)):
+            try:
+                client = genai.Client(api_key=next(_google_cycle))
+                part = genai.types.Part.from_bytes(data=image_bytes, mime_type=mime_type)
+                response = client.models.generate_content(
+                    model="gemini-2.0-flash",
+                    contents=[prompt, part]
+                )
+                answer = (response.text or "").strip()
+                if len(answer) > 10:
+                    if stream_ph:
+                        stream_ph.markdown(answer)
+                    return answer, "vision-gemini"
+            except Exception as exc:
+                logging.warning("Gemini vision request failed: %s", exc)
+                time.sleep(.25)
+    if _openai_cycle:
+        encoded = base64.b64encode(image_bytes).decode("ascii")
+        data_url = f"data:{mime_type};base64,{encoded}"
+        for _ in range(len(ALL_OPENAI_KEYS)):
+            try:
+                client = OpenAI(api_key=next(_openai_cycle))
+                response = client.chat.completions.create(
+                    model="gpt-4o-mini",
+                    messages=[{"role": "user", "content": [
+                        {"type": "text", "text": prompt},
+                        {"type": "image_url", "image_url": {"url": data_url, "detail": "high"}}
+                    ]}],
+                    max_tokens=1400,
+                    temperature=.2
+                )
+                answer = (response.choices[0].message.content or "").strip()
+                if len(answer) > 10:
+                    if stream_ph:
+                        stream_ph.markdown(answer)
+                    return answer, "vision-openai"
+            except Exception as exc:
+                logging.warning("OpenAI vision request failed: %s", exc)
+                time.sleep(.25)
+    return None, None
+
+
+def make_local_image_preview(image_bytes):
+    """Compress a small preview so the conversation can persist in browser storage."""
+    try:
+        image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+        image.thumbnail((1000, 1000))
+        for quality in (78, 68, 58, 48):
+            buffer = io.BytesIO()
+            image.save(buffer, format="JPEG", quality=quality, optimize=True)
+            data = buffer.getvalue()
+            if len(data) <= 250_000:
+                return "data:image/jpeg;base64," + base64.b64encode(data).decode("ascii")
+        return None
+    except Exception:
+        return None
+
+
 def call_llm_short(prompt, max_tokens=60):
     return call_llm(
         [{"role":"user","content":prompt}],
@@ -1085,6 +1165,8 @@ DEFAULT_AI_PROFILE = {
 }
 if "ai_profile" not in st.session_state:
     st.session_state.ai_profile = DEFAULT_AI_PROFILE.copy()
+if "lesson_mode" not in st.session_state:
+    st.session_state.lesson_mode = False
 
 # Restore and continuously save chats and AI preferences in this browser. This survives Streamlit
 # restarts and page refreshes without requiring an account.
@@ -1109,11 +1191,13 @@ if not st.session_state.browser_chats_loaded and isinstance(stored_chat_data, di
     saved_chats = stored_chat_data.get("chats")
     saved_current = stored_chat_data.get("current_chat")
     saved_profile = stored_chat_data.get("ai_profile")
+    saved_lesson_mode = stored_chat_data.get("lesson_mode", False)
     if isinstance(saved_chats, dict) and saved_chats:
         st.session_state.chats = saved_chats
         st.session_state.current_chat = (
             saved_current if saved_current in saved_chats else next(iter(saved_chats))
         )
+    st.session_state.lesson_mode = bool(saved_lesson_mode)
     if isinstance(saved_profile, dict):
         clean_profile = DEFAULT_AI_PROFILE.copy()
         for key in clean_profile:
@@ -1129,6 +1213,7 @@ def save_chats_to_browser(key_prefix="save"):
         "chats": st.session_state.chats,
         "current_chat": st.session_state.current_chat,
         "ai_profile": st.session_state.ai_profile,
+        "lesson_mode": st.session_state.lesson_mode,
     }, ensure_ascii=False)
     payload_key = hashlib.sha256(browser_payload.encode("utf-8")).hexdigest()[:16]
     streamlit_js_eval(
@@ -1888,6 +1973,12 @@ with st.sidebar:
         st.rerun()
 
     st.divider()
+    st.session_state.lesson_mode = st.toggle(
+        "🎓 Interactive lesson mode",
+        value=st.session_state.lesson_mode,
+        help="Build a structured mini-lesson with examples, a data table, visual explanation and quick checks."
+    )
+    st.caption("Your chats and settings are saved in this browser on this computer.")
 
     with st.expander("🛠️ Customize SmartLoop"):
         with st.form("ai_customization_form"):
@@ -1977,6 +2068,43 @@ with st.sidebar:
     st.success(f"📚 {len(PDF_CHUNKS)} pages loaded")
     st.info(f"🔑 OpenAI: {len(ALL_OPENAI_KEYS)} | Google: {len(ALL_GOOGLE_KEYS)}")
 
+    st.download_button(
+        "💾 Download all chats (backup)",
+        data=json.dumps({
+            "chats": st.session_state.chats,
+            "current_chat": st.session_state.current_chat,
+            "ai_profile": st.session_state.ai_profile,
+            "lesson_mode": st.session_state.lesson_mode,
+        }, ensure_ascii=False, indent=2),
+        file_name="smartloop-local-backup.json",
+        mime="application/json",
+        use_container_width=True
+    )
+    backup_upload = st.file_uploader(
+        "Restore a SmartLoop backup",
+        type=["json"],
+        key="smartloop_backup_upload",
+        help="Import a JSON backup previously downloaded from this app."
+    )
+    if backup_upload is not None and st.button("Restore backup now", key="restore_smartloop_backup", use_container_width=True):
+        try:
+            backup = json.loads(backup_upload.getvalue().decode("utf-8"))
+            if isinstance(backup.get("chats"), dict) and backup["chats"]:
+                st.session_state.chats = backup["chats"]
+                st.session_state.current_chat = backup.get("current_chat") if backup.get("current_chat") in backup["chats"] else next(iter(backup["chats"]))
+                if isinstance(backup.get("ai_profile"), dict):
+                    restored_profile = DEFAULT_AI_PROFILE.copy()
+                    restored_profile.update({k:v for k,v in backup["ai_profile"].items() if k in restored_profile and isinstance(v,str)})
+                    st.session_state.ai_profile = restored_profile
+                st.session_state.lesson_mode = bool(backup.get("lesson_mode", False))
+                save_chats_to_browser("restore_backup")
+                st.success("Backup restored to this browser.")
+                st.rerun()
+            else:
+                st.error("That backup does not contain a valid chat collection.")
+        except Exception as exc:
+            st.error(f"Could not restore backup: {exc}")
+
     st.link_button(
         "⭐ Liked us? Please rate on MentorLoop EDU",
         "https://armaanshashvat2014-dot.github.io/MentorLoop-EDU/",
@@ -2049,6 +2177,11 @@ for message_index, msg in enumerate(messages):
     ).hexdigest()[:16]
     with st.chat_message(role):
         st.markdown(str(msg.get("content", "")))
+        if role == "user" and msg.get("image_preview"):
+            try:
+                st.image(base64.b64decode(msg["image_preview"].split(",", 1)[1]), caption="Attached image")
+            except Exception:
+                st.caption("An image was attached to this earlier message.")
         show_badge(msg.get("tier",""), msg.get("source",""))
         if role == "assistant":
             if msg.get("visual"):
@@ -2058,26 +2191,75 @@ for message_index, msg in enumerate(messages):
 # =============================================================================
 # CHAT INPUT
 # =============================================================================
+st.markdown("#### 📷 Ask about a photo")
+uploaded_image = st.file_uploader(
+    "Add a photo, screenshot, worksheet or diagram",
+    type=["png", "jpg", "jpeg", "webp"],
+    key="smartloop_image_upload",
+    help="The image and your prompt are sent together to a vision-capable AI model. Images are not uploaded to this GitHub repository."
+)
+if uploaded_image is not None:
+    st.image(uploaded_image, caption=f"Ready to analyse: {uploaded_image.name}", use_container_width=True)
+    st.caption("Now type your question in the chat box below—for example: “Solve question 4 and explain each step.”")
+
 typed_q = st.chat_input("Ask SmartLoop anything…")
 q = suggested_q or typed_q
 
 if q:
     messages = st.session_state.chats[st.session_state.current_chat]
-    messages.append({"role":"user","content":q})
+    image_bytes = uploaded_image.getvalue() if uploaded_image is not None and not suggested_q else None
+    image_mime = uploaded_image.type if uploaded_image is not None and not suggested_q else None
+    image_preview = make_local_image_preview(image_bytes) if image_bytes else None
+    user_message = {"role": "user", "content": q}
+    if image_preview:
+        user_message["image_preview"] = image_preview
+    messages.append(user_message)
     with st.chat_message("user"):
         st.markdown(q)
+        if image_bytes:
+            st.image(image_bytes, caption="Image sent with this prompt", use_container_width=True)
     with st.chat_message("assistant"):
         thinking_ph = st.empty()
         stream_ph   = st.empty()
-        ans, tier, source = smartloop(
-            q, st.session_state.grade, messages[:-1],
-            thinking_ph, stream_ph
-        )
+        if image_bytes:
+            thinking_ph.markdown("🔎 Reading the image and matching it to your question…")
+            ans, vision_source = call_vision_llm(
+                q, image_bytes, image_mime or "image/jpeg",
+                st.session_state.grade, messages[:-1], stream_ph
+            )
+            tier, source = "vision", vision_source
+            if not ans:
+                ans = (
+                    "I couldn't analyse this image with the currently configured AI providers. "
+                    "Please check that a vision-capable Gemini or OpenAI API key is configured, "
+                    "then try again. Your image was not silently treated as text."
+                )
+        else:
+            lesson_prompt = q
+            if st.session_state.lesson_mode:
+                lesson_prompt = (
+                    q + "\\n\\nTEACH THIS AS AN INTERACTIVE MINI-LESSON. "
+                    "Use: (1) a curiosity hook, (2) 3-5 clear learning objectives, "
+                    "(3) short teachable sections with analogies, (4) a worked real-world example, "
+                    "(5) a compact table of meaningful sample data with units and interpretation, "
+                    "(6) a simple labelled text diagram where useful, "
+                    "(7) a 'Try it' activity the student can actively complete, "
+                    "(8) three checkpoint questions with answers hidden until the student asks, "
+                    "and (9) a recap. Keep the level appropriate for the selected grade. "
+                    "Never invent experimental measurements: label illustrative data as sample data."
+                )
+            ans, tier, source = smartloop(
+                lesson_prompt, st.session_state.grade, messages[:-1],
+                thinking_ph, stream_ph
+            )
         thinking_ph.empty()
         if not ans:
             ans = "Sorry, something went wrong. Please try again."
         stream_ph.markdown(ans)
-        show_badge(tier, source)
+        if tier == "vision":
+            st.caption("🖼️ Image understanding · " + str(source or "vision model"))
+        else:
+            show_badge(tier, source)
         visual = visualization_kind(q)
         message_id = hashlib.sha256(
             f"{st.session_state.current_chat}:{time.time_ns()}:{q}".encode("utf-8")
