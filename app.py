@@ -2505,3 +2505,254 @@ with st.sidebar:
         first_user = next(
             (m["content"] for m in msgs if m["role"] == "user"), chat_name
         )
+        title = first_user[:22] + "..." if len(first_user) > 22 else first_user
+        if col1.button(
+            f"{'🟢' if is_active else '💬'} {title}",
+            key=f"ch_{chat_name}", use_container_width=True
+        ):
+            st.session_state.current_chat = chat_name
+            st.rerun()
+        if col2.button("🗑", key=f"dl_{chat_name}", use_container_width=True):
+            if len(st.session_state.chats) > 1:
+                del st.session_state.chats[chat_name]
+                if st.session_state.current_chat == chat_name:
+                    st.session_state.current_chat = list(
+                        st.session_state.chats.keys()
+                    )[0]
+                st.rerun()
+
+    st.divider()
+    st.success(f"📚 {len(PDF_CHUNKS)} pages loaded")
+    st.info(f"🔑 OpenAI: {len(ALL_OPENAI_KEYS)} | Google: {len(ALL_GOOGLE_KEYS)}")
+
+    st.download_button(
+        "💾 Download all chats (backup)",
+        data=json.dumps({
+            "chats": st.session_state.chats,
+            "current_chat": st.session_state.current_chat,
+            "ai_profile": st.session_state.ai_profile,
+            "lesson_mode": st.session_state.lesson_mode,
+        }, ensure_ascii=False, indent=2),
+        file_name="smartloop-local-backup.json",
+        mime="application/json",
+        use_container_width=True
+    )
+    backup_upload = st.file_uploader(
+        "Restore a SmartLoop backup",
+        type=["json"],
+        key="smartloop_backup_upload",
+        help="Import a JSON backup previously downloaded from this app."
+    )
+    if backup_upload is not None and st.button("Restore backup now", key="restore_smartloop_backup", use_container_width=True):
+        try:
+            backup = json.loads(backup_upload.getvalue().decode("utf-8"))
+            if isinstance(backup.get("chats"), dict) and backup["chats"]:
+                st.session_state.chats = backup["chats"]
+                st.session_state.current_chat = backup.get("current_chat") if backup.get("current_chat") in backup["chats"] else next(iter(backup["chats"]))
+                if isinstance(backup.get("ai_profile"), dict):
+                    restored_profile = DEFAULT_AI_PROFILE.copy()
+                    restored_profile.update({k:v for k,v in backup["ai_profile"].items() if k in restored_profile and isinstance(v,str)})
+                    st.session_state.ai_profile = restored_profile
+                st.session_state.lesson_mode = bool(backup.get("lesson_mode", False))
+                save_chats_to_browser("restore_backup")
+                st.success("Backup restored to this browser.")
+                st.rerun()
+            else:
+                st.error("That backup does not contain a valid chat collection.")
+        except Exception as exc:
+            st.error(f"Could not restore backup: {exc}")
+
+    st.link_button(
+        "⭐ Liked us? Please rate on MentorLoop EDU",
+        "https://armaanshashvat2014-dot.github.io/MentorLoop-EDU/",
+        use_container_width=True
+    )
+
+    st.link_button(
+        "← Back to MentorLoop EDU",
+        "https://armaanshashvat2014-dot.github.io/MentorLoop-EDU/",
+        use_container_width=True
+    )
+# =============================================================================
+# MAIN CHAT UI
+# =============================================================================
+st.markdown(f"""
+<section class="smartloop-hero">
+    <div class="hero-kicker">✦ Grade {st.session_state.grade} learning space</div>
+    <h1 class="hero-title">Learn smarter with <span>SmartLoop</span><span class="beta-badge">BETA</span></h1>
+    <p class="hero-copy">Your textbooks, clear explanations and practice—all in one focused workspace.</p>
+</section>
+""", unsafe_allow_html=True)
+
+messages = st.session_state.chats.get(st.session_state.current_chat, [])
+suggested_q = None
+
+if not messages:
+    with st.container(key="quick_actions"):
+        qa1, qa2, qa3 = st.columns(3)
+        if qa1.button(
+            "📖  EXPLAIN A TOPIC\nTeach me a difficult topic clearly with examples",
+            use_container_width=True,
+            key="quick_explain"
+        ):
+            suggested_q = (
+                f"Explain a challenging Grade {st.session_state.grade} topic from my textbooks. "
+                "Use proper academic detail, key terms, a real-world example, and a short recap."
+            )
+        if qa2.button(
+            "✍️  PRACTICE MODE\nCreate a challenging mixed question set",
+            use_container_width=True,
+            key="quick_practice"
+        ):
+            suggested_q = (
+                f"Create a challenging Grade {st.session_state.grade} practice set from a suitable topic. "
+                "Include mixed question types and put the answer key at the end."
+            )
+        if qa3.button(
+            "🧮  SOLVE WITH ME\nShow a worked problem step by step",
+            use_container_width=True,
+            key="quick_solve"
+        ):
+            suggested_q = (
+                f"Give me a challenging Grade {st.session_state.grade} maths problem and solve it "
+                "carefully step by step, explaining the reason for every step."
+            )
+    with st.chat_message("assistant"):
+        st.markdown(
+            f"### Ready when you are 👋\n\n"
+            f"Ask me to explain a Grade {st.session_state.grade} topic, turn a chapter into proper notes, "
+            f"make a challenging worksheet, or solve a maths problem step by step.\n\n"
+            f"**What are we learning today?**"
+        )
+
+for message_index, msg in enumerate(messages):
+    if not isinstance(msg, dict):
+        continue
+    role = msg.get("role") if msg.get("role") in {"user", "assistant"} else "assistant"
+    message_key = msg.get("id") or hashlib.sha256(
+        f"{st.session_state.current_chat}:{message_index}:{msg.get('content', '')}".encode("utf-8")
+    ).hexdigest()[:16]
+    with st.chat_message(role):
+        st.markdown(str(msg.get("content", "")))
+        if role == "user" and msg.get("image_preview"):
+            try:
+                st.image(base64.b64decode(msg["image_preview"].split(",", 1)[1]), caption="Attached image")
+            except Exception:
+                st.caption("An image was attached to this earlier message.")
+        show_badge(msg.get("tier",""), msg.get("source",""))
+        if role == "assistant":
+            if msg.get("visual"):
+                render_interactive_lab(msg["visual"], message_key)
+            render_answer_downloads(msg.get("content", ""), message_index, message_key)
+
+# =============================================================================
+# CHAT INPUT
+# =============================================================================
+st.markdown("#### 📎 Scan files, documents, photos & videos")
+uploaded_files = st.file_uploader(
+    "Add one or more files",
+    type=SUPPORTED_UPLOAD_TYPES,
+    accept_multiple_files=True,
+    key="smartloop_material_upload",
+    help="Supports PDF, DOCX, PPTX, XLSX, CSV, TXT, Markdown, images and common video formats. Up to 50 MB per file. Files are sent to the configured AI provider when you ask a question; they are not committed to GitHub."
+)
+if uploaded_files:
+    st.caption("Selected: " + " · ".join(f.name for f in uploaded_files))
+    st.info("Ask a question below, such as “Summarise this document”, “Explain slide 5”, “Find the trend in this spreadsheet”, or “Describe what happens in this video”.")
+
+typed_q = st.chat_input("Ask SmartLoop about your files or anything else…")
+q = suggested_q or typed_q
+
+if q:
+    messages = st.session_state.chats[st.session_state.current_chat]
+    document_context, visual_bytes, file_notes = read_uploaded_material(
+        uploaded_files if not suggested_q else []
+    )
+    for note in file_notes:
+        st.caption("📄 " + note)
+    visual_mime = "image/jpeg" if visual_bytes else None
+    image_preview = make_local_image_preview(visual_bytes) if visual_bytes else None
+    user_message = {"role": "user", "content": q}
+    if uploaded_files:
+        user_message["attachments"] = [f.name for f in uploaded_files]
+    if image_preview:
+        user_message["image_preview"] = image_preview
+    messages.append(user_message)
+    with st.chat_message("user"):
+        st.markdown(q)
+        if uploaded_files:
+            st.caption("📎 " + " · ".join(f.name for f in uploaded_files))
+        if visual_bytes:
+            st.image(visual_bytes, caption="Visual pages / sampled video frames sent for analysis", use_container_width=True)
+    with st.chat_message("assistant"):
+        thinking_ph = st.empty()
+        stream_ph   = st.empty()
+        question_with_files = q
+        if document_context:
+            question_with_files += (
+                "\\n\\nREFERENCE MATERIAL EXTRACTED FROM THE ATTACHED FILES "
+                "(use this material as evidence; cite page/slide/sheet labels when present):\\n"
+                + document_context
+            )
+        if visual_bytes:
+            thinking_ph.markdown("🔎 Inspecting the attached visuals and matching them to your question…")
+            ans, vision_source = call_vision_llm(
+                question_with_files, visual_bytes, visual_mime,
+                st.session_state.grade, messages[:-1], stream_ph
+            )
+            tier, source = "vision", "File and visual analysis"
+            if not ans:
+                st.error("Visual analysis failed. Provider diagnostics: " + str(vision_source))
+                ans = "The files were received, but the configured vision provider could not analyse the visual content. Check the provider diagnostics above."
+        elif document_context:
+            thinking_ph.markdown("📚 Reading your document and preparing an answer…")
+            lesson_prompt = question_with_files
+            if st.session_state.lesson_mode:
+                lesson_prompt += (
+                    "\\n\\nTEACH THIS AS AN INTERACTIVE MINI-LESSON. Include a curiosity hook, "
+                    "learning objectives, clear sections, an example, sample data where useful, "
+                    "a Try it activity, checkpoint questions, and a recap. Keep it appropriate for the selected grade."
+                )
+            ans, tier, source = smartloop(
+                lesson_prompt, st.session_state.grade, messages[:-1],
+                thinking_ph, stream_ph
+            )
+            source = "Uploaded file · " + str(source or "document")
+        else:
+            lesson_prompt = q
+            if st.session_state.lesson_mode:
+                lesson_prompt = (
+                    q + "\\n\\nTEACH THIS AS AN INTERACTIVE MINI-LESSON. "
+                    "Use: (1) a curiosity hook, (2) 3-5 clear learning objectives, "
+                    "(3) short teachable sections with analogies, (4) a worked real-world example, "
+                    "(5) a compact table of meaningful sample data with units and interpretation, "
+                    "(6) a simple labelled text diagram where useful, "
+                    "(7) a 'Try it' activity the student can actively complete, "
+                    "(8) three checkpoint questions with answers hidden until the student asks, "
+                    "and (9) a recap. Keep the level appropriate for the selected grade. "
+                    "Never invent experimental measurements: label illustrative data as sample data."
+                )
+            ans, tier, source = smartloop(
+                lesson_prompt, st.session_state.grade, messages[:-1],
+                thinking_ph, stream_ph
+            )
+        thinking_ph.empty()
+        if not ans:
+            ans = "Sorry, something went wrong. Please try again."
+        stream_ph.markdown(ans)
+        if tier == "vision":
+            st.caption("🧠 Multimodal file analysis · " + str(source or "vision model"))
+        else:
+            show_badge(tier, source)
+        visual = visualization_kind(q)
+        message_id = hashlib.sha256(
+            f"{st.session_state.current_chat}:{time.time_ns()}:{q}".encode("utf-8")
+        ).hexdigest()[:16]
+        if visual:
+            render_interactive_lab(visual, message_id)
+        render_answer_downloads(ans, len(messages), message_id)
+    messages.append({
+        "role":"assistant","content":ans,"tier":tier,"source":source,
+        "visual":visual,"id":message_id
+    })
+    save_chats_to_browser("save_after_reply")
