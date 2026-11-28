@@ -2179,17 +2179,6 @@ def answer_from_wiki(question):
 def smartloop(question, grade, history, thinking_ph, stream_ph=None):
     global PDF_CHUNKS
 
-    # Defer the expensive textbook scan until the student actually asks something.
-    # The main interface can therefore render without waiting for every PDF to parse.
-    if not st.session_state.get("pdf_chunks_loaded", False):
-        update_phase(thinking_ph, "📚 Loading textbooks for your first question")
-        try:
-            PDF_CHUNKS = load_all_pdfs(grade)
-        except Exception as e:
-            print(f"Textbook loading error: {e}")
-            PDF_CHUNKS = []
-        st.session_state.pdf_chunks_loaded = True
-
     # A grade written in the request takes priority for that answer only.
     target_grade = requested_grade(question) or grade
 
@@ -2200,6 +2189,17 @@ def smartloop(question, grade, history, thinking_ph, stream_ph=None):
             if stream_ph:
                 stream_ph.markdown(ans)
             return ans, tier, None
+
+    # Defer the expensive textbook scan until the student actually asks something.
+    # The main interface can therefore render without waiting for every PDF to parse.
+    if not st.session_state.get("pdf_chunks_loaded", False):
+        update_phase(thinking_ph, "📚 Loading textbooks for your first question")
+        try:
+            PDF_CHUNKS = load_all_pdfs(grade)
+        except Exception as e:
+            print(f"Textbook loading error: {e}")
+            PDF_CHUNKS = []
+        st.session_state.pdf_chunks_loaded = True
 
     update_phase(thinking_ph, "Understanding question")
     intent = understand_intent(question, history)
