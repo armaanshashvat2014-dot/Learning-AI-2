@@ -919,7 +919,7 @@ def call_llm(messages, max_tokens=900, temperature=0.3, stream_ph=None):
 # =============================================================================
 def call_vision_llm(question, image_bytes, mime_type, grade, history=None, stream_ph=None):
     """Send the student's prompt and image together to a vision-capable model."""
-    history_text = "\\n".join(
+    history_text = "\n".join(
         f"{'Student' if m.get('role') == 'user' else 'SmartLoop'}: {m.get('content', '')}"
         for m in (history or [])[-4:]
     )
@@ -931,25 +931,31 @@ def call_vision_llm(question, image_bytes, mime_type, grade, history=None, strea
         "If handwriting or a detail is unclear, say exactly what is unclear rather than guessing. "
         "Explain reasoning, show calculations where useful, and use the image as evidence. "
         "Do not invent unreadable text.\n\n"
-        f"Recent conversation:\\n{history_text}\\n\\nStudent prompt: {question}"
+        f"Recent conversation:\n{history_text}\n\nStudent prompt: {question}"
     )
+    provider_errors = []
+
+    # Gemini vision: use a current Flash model rather than the older 2.0 endpoint.
     if _google_cycle:
         for _ in range(len(ALL_GOOGLE_KEYS)):
             try:
                 client = genai.Client(api_key=next(_google_cycle))
                 part = genai.types.Part.from_bytes(data=image_bytes, mime_type=mime_type)
                 response = client.models.generate_content(
-                    model="gemini-2.0-flash",
+                    model="gemini-2.5-flash",
                     contents=[prompt, part]
                 )
                 answer = (response.text or "").strip()
-                if len(answer) > 10:
+                if answer:
                     if stream_ph:
                         stream_ph.markdown(answer)
                     return answer, "vision-gemini"
+                provider_errors.append("Gemini returned an empty response.")
             except Exception as exc:
-                logging.warning("Gemini vision request failed: %s", exc)
-                time.sleep(.25)
+                provider_errors.append(f"Gemini: {type(exc).__name__}: {str(exc)[:500]}")
+                logging.exception("Gemini vision request failed")
+
+    # OpenAI vision fallback.
     if _openai_cycle:
         encoded = base64.b64encode(image_bytes).decode("ascii")
         data_url = f"data:{mime_type};base64,{encoded}"
@@ -962,18 +968,24 @@ def call_vision_llm(question, image_bytes, mime_type, grade, history=None, strea
                         {"type": "text", "text": prompt},
                         {"type": "image_url", "image_url": {"url": data_url, "detail": "high"}}
                     ]}],
-                    max_tokens=1400,
+                    max_tokens=1800,
                     temperature=.2
                 )
                 answer = (response.choices[0].message.content or "").strip()
-                if len(answer) > 10:
+                if answer:
                     if stream_ph:
                         stream_ph.markdown(answer)
                     return answer, "vision-openai"
+                provider_errors.append("OpenAI returned an empty response.")
             except Exception as exc:
-                logging.warning("OpenAI vision request failed: %s", exc)
-                time.sleep(.25)
-    return None, None
+                provider_errors.append(f"OpenAI: {type(exc).__name__}: {str(exc)[:500]}")
+                logging.exception("OpenAI vision request failed")
+
+    return None, " | ".join(provider_errors) if provider_errors else (
+        "No vision-capable provider keys are configured. Add GOOGLE_API_KEY_1 "
+        "or OPENAI_API_KEY_1 in the app's secrets."
+    )
+
 
 
 def prepare_image_for_vision(image_bytes):
@@ -2243,12 +2255,13 @@ if q:
                 q, image_bytes, image_mime or "image/jpeg",
                 st.session_state.grade, messages[:-1], stream_ph
             )
-            tier, source = "vision", vision_source
+            tier, source = "vision", "Image analysis"
             if not ans:
+                st.error("Image analysis failed. Provider diagnostics: " + str(vision_source))
                 ans = (
-                    "I couldn't analyse this image with the currently configured AI providers. "
-                    "Please check that a vision-capable Gemini or OpenAI API key is configured, "
-                    "then try again. Your image was not silently treated as text."
+                    "I couldn't complete the image analysis because the AI provider request failed. "
+                    "Your image was received; this is a provider/API issue, not a judgement about "
+                    "whether the text in the image is readable. Please try again in a moment."
                 )
         else:
             lesson_prompt = q
