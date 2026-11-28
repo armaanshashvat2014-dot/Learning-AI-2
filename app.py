@@ -1579,20 +1579,11 @@ def load_all_pdfs(grade):
             all_chunks.extend(future.result())
     return all_chunks
 
-with st.spinner(""):
-    thinking_load = st.empty()
-    thinking_load.markdown("""
-<div class="thinking-container" style="max-width:500px;margin:0 auto;">
-    <span class="thinking-text">📚 Loading your textbooks</span>
-    <div class="thinking-dots">
-        <div class="thinking-dot"></div>
-        <div class="thinking-dot"></div>
-        <div class="thinking-dot"></div>
-    </div>
-</div>
-""", unsafe_allow_html=True)
-    PDF_CHUNKS = load_all_pdfs(st.session_state.grade)
-    thinking_load.empty()
+# Load textbooks on the first academic question, not during app startup.
+# This lets the chat interface render immediately while keeping textbook search available.
+PDF_CHUNKS = []
+if "pdf_chunks_loaded" not in st.session_state:
+    st.session_state.pdf_chunks_loaded = False
 
 # =============================================================================
 # SESSION STATE
@@ -2186,6 +2177,18 @@ def answer_from_wiki(question):
 # MAIN PIPELINE
 # =============================================================================
 def smartloop(question, grade, history, thinking_ph, stream_ph=None):
+    global PDF_CHUNKS
+
+    # Defer the expensive textbook scan until the student actually asks something.
+    # The main interface can therefore render without waiting for every PDF to parse.
+    if not st.session_state.get("pdf_chunks_loaded", False):
+        update_phase(thinking_ph, "📚 Loading textbooks for your first question")
+        try:
+            PDF_CHUNKS = load_all_pdfs(grade)
+        except Exception as e:
+            print(f"Textbook loading error: {e}")
+            PDF_CHUNKS = []
+        st.session_state.pdf_chunks_loaded = True
 
     # A grade written in the request takes priority for that answer only.
     target_grade = requested_grade(question) or grade
