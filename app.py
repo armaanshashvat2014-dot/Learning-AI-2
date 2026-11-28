@@ -1992,7 +1992,8 @@ def generate_questions(question, chunks, grade, history, stream_ph=None):
             f"Use the following textbook content as the basis for your questions:\n\n"
             f"{context}\n\nGenerate questions that test understanding of this content."
         )
-        src = chunks[0]["file"]    else:
+        src = chunks[0]["file"]
+    else:
         context_instruction = (
             f"No specific textbook content is available. "
             f"Generate realistic, curriculum-appropriate questions based on your knowledge of: {topic_info}"        )
