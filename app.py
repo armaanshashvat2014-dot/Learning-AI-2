@@ -1019,6 +1019,50 @@ input:focus,textarea:focus,[role="combobox"]:focus {
 </style>
 """, unsafe_allow_html=True)
 
+
+# =============================================================================
+# FIXED DARK CANVAS — independent of browser / OS colour preference
+# =============================================================================
+st.markdown("""
+<style>
+:root {
+  color-scheme: dark !important;
+  --ml-bg: #080b18 !important;
+}
+html, body, #root,
+[data-testid="stApp"],
+[data-testid="stAppViewContainer"],
+[data-testid="stMain"],
+[data-testid="stMainBlockContainer"],
+[data-testid="stAppViewBlockContainer"],
+.stApp {
+  color-scheme: dark !important;
+  background: #080b18 !important;
+  background-color: #080b18 !important;
+  color: #f7f8ff !important;
+}
+[data-testid="stHeader"],
+[data-testid="stSidebar"],
+[data-testid="stSidebarContent"] {
+  color-scheme: dark !important;
+  background: #080b18 !important;
+  background-color: #080b18 !important;
+}
+[data-testid="stHeader"] {
+  border-bottom: 1px solid rgba(255,255,255,.10) !important;
+}
+[data-testid="stSidebar"] {
+  border-right: 1px solid rgba(255,255,255,.10) !important;
+}
+[data-testid="stAppViewContainer"]::before,
+[data-testid="stAppViewContainer"]::after,
+.stApp::before {
+  background: transparent !important;
+  opacity: 0 !important;
+}
+</style>
+""", unsafe_allow_html=True)
+
 # =============================================================================
 # API KEYS
 # =============================================================================
