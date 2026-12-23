@@ -2975,7 +2975,7 @@ if q:
             tier, source = "vision", "File and visual analysis"
             if not ans:
                 st.error("Visual analysis failed. Provider diagnostics: " + str(vision_source))
-                ans = "The files were received, but the configured vision provider could not analyse the visual content. Check the provider diagnostics above."
+                ans = "The files were recieved, but a glitch occured, causing the disruption. Please try again"
         elif document_context:
             thinking_ph.markdown("📚 Reading your document and preparing an answer…")
             lesson_prompt = question_with_files
