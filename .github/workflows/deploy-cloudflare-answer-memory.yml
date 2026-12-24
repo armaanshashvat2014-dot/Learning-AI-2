@@ -21,6 +21,9 @@ jobs:
         run: |
           test -n "\${{ secrets.CLOUDFLARE_KV_NAMESPACE_ID }}" || (echo "Missing CLOUDFLARE_KV_NAMESPACE_ID" && exit 1)
           sed -i "s/REPLACE_WITH_KV_NAMESPACE_ID/\${{ secrets.CLOUDFLARE_KV_NAMESPACE_ID }}/" wrangler.toml
+      - name: Validate Worker syntax
+        working-directory: cloudflare-answer-memory
+        run: node --check worker.js
       - name: Deploy Worker
         working-directory: cloudflare-answer-memory
         env:
