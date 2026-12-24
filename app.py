@@ -2489,6 +2489,61 @@ def answer_from_wiki(question):
 # =============================================================================
 # MAIN PIPELINE
 # =============================================================================
+
+# =============================================================================
+# CLOUDFLARE SHARED ANSWER MEMORY
+# =============================================================================
+ANSWER_CACHE_URL = str(st.secrets.get("CLOUDFLARE_ANSWER_CACHE_URL", "") or "").rstrip("/")
+ANSWER_CACHE_TOKEN = str(st.secrets.get("CLOUDFLARE_ANSWER_CACHE_TOKEN", "") or "")
+
+def cloudflare_cached_answer(question, grade):
+    """Look up a high-confidence, grade-scoped answer in the shared Cloudflare KV cache."""
+    if not ANSWER_CACHE_URL:
+        return None
+    try:
+        response = requests.get(
+            ANSWER_CACHE_URL + "/lookup",
+            params={"question": str(question)[:500], "grade": int(grade)},
+            timeout=4,
+        )
+        if response.status_code != 200:
+            return None
+        payload = response.json()
+        answer = str(payload.get("answer") or "").strip()
+        score = float(payload.get("similarity") or 0)
+        if (payload.get("match") is True and score >= 0.78
+                and len(answer) >= 40 and not is_refusal(answer)
+                and answer_matches_question(question, answer)):
+            return answer
+    except Exception as exc:
+        print(f"Cloudflare answer-cache lookup skipped: {exc}")
+    return None
+
+
+def cloudflare_save_answer(question, answer, grade):
+    """Save only substantive, relevant AI answers; cache failure never breaks chat."""
+    if not ANSWER_CACHE_URL or not ANSWER_CACHE_TOKEN:
+        return False
+    answer = str(answer or "").strip()
+    question = str(question or "").strip()
+    if (len(question) < 8 or len(answer) < 40 or len(answer) > 12000
+            or is_refusal(answer) or not answer_matches_question(question, answer)):
+        return False
+    try:
+        response = requests.post(
+            ANSWER_CACHE_URL + "/save",
+            headers={"Authorization": f"Bearer {ANSWER_CACHE_TOKEN}",
+                     "Content-Type": "application/json"},
+            json={"question": question[:500], "answer": answer,
+                  "grade": int(grade)},
+            timeout=4,
+        )
+        response.raise_for_status()
+        return True
+    except Exception as exc:
+        print(f"Cloudflare answer-cache save skipped: {exc}")
+        return False
+
 def smartloop(question, grade, history, thinking_ph, stream_ph=None):
 
     # A grade written in the request takes priority for that answer only.
@@ -2511,6 +2566,14 @@ def smartloop(question, grade, history, thinking_ph, stream_ph=None):
         if stream_ph:
             stream_ph.markdown(msg)
         return msg, "", None
+
+    # Check shared memory after safety screening, before provider work.
+    update_phase(thinking_ph, "Checking shared answer memory")
+    cached_answer = cloudflare_cached_answer(question, target_grade)
+    if cached_answer:
+        if stream_ph:
+            stream_ph.markdown(cached_answer)
+        return cached_answer, "cache", "Shared Learning AI memory (Cloudflare)"
 
     if is_question_request(question):
         update_phase(thinking_ph, "Finding relevant content")
@@ -2537,6 +2600,8 @@ def smartloop(question, grade, history, thinking_ph, stream_ph=None):
 
     ans, tier, src = answer_from_ai(question, intent, target_grade, history, stream_ph)
     if ans:
+        if tier == "ai" and len(str(ans).strip()) >= 40:
+            cloudflare_save_answer(question, ans, target_grade)
         return ans, tier, src
 
     update_phase(thinking_ph, "Searching web")
