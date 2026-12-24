@@ -1102,6 +1102,25 @@ def is_refusal(text):
     low = text.lower()
     return any(p in low for p in REFUSAL_PHRASES)
 
+
+RELEVANCE_STOPWORDS = {
+    "what","who","where","when","why","how","explain","describe","define",
+    "tell","me","about","simple","way","anyone","understand","please","could",
+    "would","can","you","the","a","an","is","are","do","does","to","for",
+    "of","in","on","with","and","or","it","this","that","my","your","from",
+    "give","make","show","help","teach","learn","know","mean"
+}
+
+def answer_matches_question(question, answer):
+    q_words = {w for w in re.findall(r"[a-z0-9]+", str(question).lower())
+               if len(w) > 2 and w not in RELEVANCE_STOPWORDS}
+    if not q_words:
+        return True
+    a_words = set(re.findall(r"[a-z0-9]+", str(answer).lower()))
+    required = 2 if len(q_words) >= 4 else 1
+    return len(q_words & a_words) >= required
+
+
 # =============================================================================
 # LOVABLE / CUSTOM API
 # =============================================================================
@@ -1117,6 +1136,7 @@ def call_my_api(messages):
             "https://raujzsawwpmixwlcgcgs.supabase.co/functions/v1/public-ai-api",
             headers=headers, json={"messages": messages}, timeout=45
         )
+        response.raise_for_status()
         data = response.json()
         text = ""
         if isinstance(data, dict):
@@ -1129,8 +1149,12 @@ def call_my_api(messages):
         elif isinstance(data, str):
             text = data
         text = str(text).strip()
-        if len(text) > 10 and not is_refusal(text):
+        question = next((m.get("content", "") for m in reversed(messages)
+                         if m.get("role") == "user"), "")
+        if len(text) > 10 and not is_refusal(text) and answer_matches_question(question, text):
             return text
+        if text and not answer_matches_question(question, text):
+            print("My API returned an answer unrelated to the student's question; rejecting it.")
     except Exception as e:
         print(f"My API error: {e}")
     return None
@@ -2394,7 +2418,9 @@ def answer_from_duckduckgo(question):
                 t["Text"] for t in data["RelatedTopics"][:3]
                 if isinstance(t, dict) and t.get("Text")
             )
-        if len(result_text) > 40 and not any(b in result_text.lower() for b in BAD_CONTENT):
+        if (len(result_text) > 40
+                and not any(b in result_text.lower() for b in BAD_CONTENT)
+                and answer_matches_question(question, result_text)):
             return result_text, "ddg", None
         soup = BeautifulSoup(
             requests.get(
@@ -2408,7 +2434,8 @@ def answer_from_duckduckgo(question):
             and not any(b in r.get_text(strip=True).lower() for b in BAD_CONTENT)
         ]
         if snippets:
-            combined = " ".join(snippets[:2])
+            relevant = [x for x in snippets if answer_matches_question(question, x)]
+            combined = " ".join(relevant[:2])
             if len(combined) > 50:
                 return combined, "ddg", None
     except Exception as e:
@@ -2424,22 +2451,21 @@ def answer_from_wiki(question):
             r"(what is|what are|explain|define|how does|tell me about|describe)",
             "", question.lower()
         ).strip()
-        results = wikipedia.search(search_q + " mathematics science", results=5)
-        academic_kw = [
-            "physics","chemistry","biology","mathematics","science",
-            "history","geography","economics","force","energy","cell",
-            "atom","equation","decimal","fraction","geometry","algebra"
-        ]
-        best = next(
-            (r for r in results if any(k in r.lower() for k in academic_kw)),
-            results[0] if results else None
-        )
+        if not search_q or len(search_q.split()) > 8:
+            return None, None, None
+        results = wikipedia.search(search_q, results=5)
+        topic_words = [w for w in re.findall(r"[a-z0-9]+", search_q)
+                       if len(w) > 2 and w not in RELEVANCE_STOPWORDS]
+        best = next((r for r in results if topic_words and
+                     any(w in r.lower() for w in topic_words)), None)
         if not best:
             return None, None, None
         summary = wikipedia.summary(best, sentences=3)
         if any(b in summary.lower() for b in BAD_CONTENT + [
             "may refer to","disambiguation","is a list"
         ]):
+            return None, None, None
+        if not answer_matches_question(search_q, summary):
             return None, None, None
         return summary, "wiki", None
     except wikipedia.exceptions.DisambiguationError as e:
