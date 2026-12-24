@@ -2557,23 +2557,28 @@ def smartloop(question, grade, history, thinking_ph, stream_ph=None):
                 stream_ph.markdown(ans)
             return ans, tier, None
 
-    update_phase(thinking_ph, "Understanding question")
-    intent = understand_intent(question, history)
-
     update_phase(thinking_ph, "Checking safety")
-    if is_bad_intent(question, intent):
+    if is_bad_intent(question, ""):
         msg = bad_intent_response(target_grade)
         if stream_ph:
             stream_ph.markdown(msg)
         return msg, "", None
 
-    # Check shared memory after safety screening, before provider work.
+    # Cache lookup happens before any model call, keeping repeat questions fast.
     update_phase(thinking_ph, "Checking shared answer memory")
     cached_answer = cloudflare_cached_answer(question, target_grade)
     if cached_answer:
         if stream_ph:
             stream_ph.markdown(cached_answer)
         return cached_answer, "cache", "Shared Learning AI memory (Cloudflare)"
+
+    update_phase(thinking_ph, "Understanding question")
+    intent = understand_intent(question, history)
+    if is_bad_intent(question, intent):
+        msg = bad_intent_response(target_grade)
+        if stream_ph:
+            stream_ph.markdown(msg)
+        return msg, "", None
 
     if is_question_request(question):
         update_phase(thinking_ph, "Finding relevant content")
@@ -2627,6 +2632,7 @@ def show_badge(tier, source):
         "ddg":  ("src-ddg",  "🦆 DuckDuckGo"),
         "wiki": ("src-wiki", "🌐 Wikipedia"),
         "calc": ("src-calc", "🧮 Calculator"),
+        "cache": ("src-ai", "⚡ Shared answer memory"),
     }
     if tier in badges:
         cls, label = badges[tier]
