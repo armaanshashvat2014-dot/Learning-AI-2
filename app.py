@@ -2982,9 +2982,20 @@ def smartloop(question, grade, history, thinking_ph, stream_ph=None):
         update_phase(thinking_ph, "Searching all textbooks")
         local_candidates = keyword_search(question)
         if local_candidates:
+            # A single shared word (for example, "water") is not enough to
+            # prove that a textbook page answers a question. This prevents
+            # unrelated pages mentioning the same word from hijacking broad
+            # questions such as "What is water?".
+            query_terms = {
+                word for word in re.sub(r"[^a-z0-9 ]", " ", question.lower()).split()
+                if word not in STOPWORDS and len(word) > 2
+            }
             top_score = local_candidates[0][0]
-            strong_chunks = [chunk for score, chunk in local_candidates[:8]
-                             if score >= max(2, top_score - 1)]
+            strong_chunks = (
+                [chunk for score, chunk in local_candidates[:8]
+                 if score >= max(2, top_score - 1)]
+                if len(query_terms) >= 2 and top_score >= 2 else []
+            )
             if strong_chunks:
                 local_answer = extract_answer_from_text(question, strong_chunks, target_grade)
                 if local_answer and len(local_answer) >= 80:
