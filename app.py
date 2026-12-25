@@ -2732,6 +2732,66 @@ def answer_from_ai(question, intent, grade, history, stream_ph=None):
     return None, None, None
 
 # =============================================================================
+# SPECIALIST SCIENCE REFERENCE — CHEMICAL COMPOUND DATA
+# =============================================================================
+def answer_from_pubchem(question):
+    """
+    Retrieve structured compound properties for precise chemistry lookups.
+    The provider URL is retained as internal metadata; the UI only says
+    'Sourced Data'. This is not used for broad conceptual chemistry questions.
+    """
+    q = str(question or "").strip()
+    patterns = [
+        (r"\b(?:molecular\s+)?formula\s+(?:of|for)\s+(.+?)\??$", "MolecularFormula"),
+        (r"\b(?:molecular\s+weight|molar\s+mass)\s+(?:of|for)\s+(.+?)\??$", "MolecularWeight"),
+        (r"\bIUPAC\s+name\s+(?:of|for)\s+(.+?)\??$", "IUPACName"),
+    ]
+    match = None
+    property_name = None
+    for pattern, prop in patterns:
+        match = re.search(pattern, q, re.IGNORECASE)
+        if match:
+            property_name = prop
+            break
+    if not match:
+        return None, None, None
+
+    compound = re.sub(r"\s+", " ", match.group(1)).strip(" .?!")
+    if not compound or len(compound) > 100:
+        return None, None, None
+    try:
+        url = (
+            "https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/"
+            + requests.utils.quote(compound, safe="")
+            + "/property/" + property_name + "/JSON"
+        )
+        response = requests.get(
+            url, headers={"User-Agent": "SmartLoopLearningApp/1.0"},
+            timeout=6
+        )
+        if response.status_code != 200:
+            return None, None, None
+        rows = response.json().get("PropertyTable", {}).get("Properties", [])
+        if not rows:
+            return None, None, None
+        row = rows[0]
+        value = row.get(property_name)
+        if value in (None, ""):
+            return None, None, None
+        label = {
+            "MolecularFormula": "Molecular formula",
+            "MolecularWeight": "Molecular weight",
+            "IUPACName": "IUPAC name",
+        }[property_name]
+        answer = f"**{compound.title()} — {label}:** {value}"
+        source_url = response.url
+        return answer, "sourced", source_url
+    except Exception as exc:
+        print(f"Chemical reference lookup skipped: {exc}")
+        return None, None, None
+
+
+# =============================================================================
 # TIER 3 — DUCKDUCKGO
 # =============================================================================
 BAD_CONTENT = [
@@ -3005,7 +3065,12 @@ def smartloop(question, grade, history, thinking_ph, stream_ph=None):
             and not is_question_request(question)
             and not wants_original_content(question)):
         update_phase(thinking_ph, "Checking scientific reference data")
-        for source_fn in (answer_from_duckduckgo, answer_from_wiki):
+        science_sources = (
+            (answer_from_pubchem, answer_from_duckduckgo, answer_from_wiki)
+            if science_subject == "Chemistry"
+            else (answer_from_duckduckgo, answer_from_wiki)
+        )
+        for source_fn in science_sources:
             sourced_answer, sourced_tier, _ = source_fn(question)
             if sourced_answer and len(str(sourced_answer).strip()) >= 45:
                 if stream_ph:
