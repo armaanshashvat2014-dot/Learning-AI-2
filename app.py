@@ -2612,49 +2612,49 @@ def smartloop(question, grade, history, thinking_ph, stream_ph=None):
     if broad_request:
         subject_lessons = {
             "biology": (
-                "**Biology is the study of living things.** 🌱\\n\\n"
+                "**Biology is the study of living things.** 🌱\n\n"
                 "It explores how organisms are built, how they function, how they "
                 "reproduce, how they interact with their environment, and how life "
-                "changes over generations.\\n\\n"
+                "changes over generations.\n\n"
                 "**Start with the big idea: cells.** All living organisms are made "
                 "of one or more cells. Cells are the basic units of life. For example, "
                 "a human is made of trillions of cells, while many bacteria consist "
-                "of just one cell.\\n\\n"
-                "**Some major areas of Biology:**\\n"
-                "- **Cell biology:** cells and their structures.\\n"
-                "- **Human biology:** how the body works.\\n"
-                "- **Ecology:** relationships between organisms and their environment.\\n"
-                "- **Genetics:** how characteristics are inherited.\\n\\n"
-                "**Quick check:** What is the basic unit of life? (Answer: the cell.)\\n\\n"
+                "of just one cell.\n\n"
+                "**Some major areas of Biology:**\n"
+                "- **Cell biology:** cells and their structures.\n"
+                "- **Human biology:** how the body works.\n"
+                "- **Ecology:** relationships between organisms and their environment.\n"
+                "- **Genetics:** how characteristics are inherited.\n\n"
+                "**Quick check:** What is the basic unit of life? (Answer: the cell.)\n\n"
                 "We can build from here into cells, nutrition, respiration, "
                 "reproduction, ecosystems, or another Biology topic."
             ),
             "physics": (
                 "**Physics is the study of matter, energy, forces, and how the "
-                "universe behaves.** ⚡\\n\\n"
+                "universe behaves.** ⚡\n\n"
                 "It helps explain everyday events: why objects fall, how sound "
-                "travels, why mirrors reflect light, and how electrical devices work.\\n\\n"
+                "travels, why mirrors reflect light, and how electrical devices work.\n\n"
                 "**A useful starting idea is a force.** A force is a push or pull. "
                 "Forces can change an object's motion or shape. For example, kicking "
-                "a stationary football makes it move.\\n\\n"
+                "a stationary football makes it move.\n\n"
                 "Other major areas include motion, energy, waves, electricity, "
                 "magnetism, and space."
             ),
             "chemistry": (
                 "**Chemistry is the study of substances, what they are made of, "
-                "and how they change.** 🧪\\n\\n"
+                "and how they change.** 🧪\n\n"
                 "Everything around us is made of matter. Matter is made from tiny "
                 "particles called atoms. Atoms can join to form molecules and "
-                "compounds. Chemical reactions rearrange atoms to make new substances.\\n\\n"
+                "compounds. Chemical reactions rearrange atoms to make new substances.\n\n"
                 "For example, when iron reacts with oxygen and water, rust forms. "
                 "Major topics include atoms, elements, compounds, mixtures, reactions, "
                 "acids, and the periodic table."
             ),
             "science": (
                 "**Science is a way of understanding the natural world using "
-                "observations, evidence, and testing.** 🔬\\n\\n"
+                "observations, evidence, and testing.** 🔬\n\n"
                 "It includes Biology (living things), Chemistry (substances and "
-                "their changes), and Physics (matter, energy, and forces).\\n\\n"
+                "their changes), and Physics (matter, energy, and forces).\n\n"
                 "A scientific investigation usually starts with a question, develops "
                 "a testable idea, gathers evidence, and uses the results to reach "
                 "a conclusion."
@@ -2662,7 +2662,7 @@ def smartloop(question, grade, history, thinking_ph, stream_ph=None):
         }
         msg = subject_lessons.get(
             broad_subject,
-            f"**Let's begin with {broad_subject.title()}.**\\n\\n"
+            f"**Let's begin with {broad_subject.title()}.**\n\n"
             f"{broad_subject.title()} is a subject we can break into smaller ideas. "
             "I'll explain each idea clearly, with examples and a quick check."
         )
