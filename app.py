@@ -1,6 +1,7 @@
 import streamlit as st
 import streamlit.components.v1 as components
-import re, os, time, itertools, json, hashlib, base64, io, tempfile
+import re, os, time, itertools, json, hashlib, base64, io, tempfile, random
+from fractions import Fraction
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import ipaddress, socket
 import warnings, logging
@@ -2360,6 +2361,84 @@ def generate_questions_from_textbook(question, chunks, grade):
     return output, source
 
 
+def generate_fraction_questions_fallback(question, grade, history):
+    """Create a fresh fraction practice set when every configured AI provider is unavailable."""
+    q = str(question).lower()
+    if not re.search(r"\\bfractions?\\b", q):
+        return None
+    rng = random.SystemRandom()
+    previous = " ".join(
+        str(item.get("content", "")) for item in (history or [])[-8:]
+    ).lower()
+    used = set()
+
+    def fresh_pair():
+        for _ in range(30):
+            a, b = rng.randint(2, 12), rng.randint(2, 12)
+            if a != b and (a, b) not in used:
+                used.add((a, b))
+                return a, b
+        a, b = rng.randint(2, 12), rng.randint(2, 12)
+        return a, b
+
+    questions, answers = [], []
+    # Different mathematical structures are assembled from fresh values each run.
+    a, b = fresh_pair()
+    c1, d = fresh_pair()
+    op = rng.choice(["+", "-"])
+    result = Fraction(a, b) + Fraction(c1, d) if op == "+" else Fraction(a, b) - Fraction(c1, d)
+    questions.append(f"1. Work out \\({a}/{b} {op} {c1}/{d}\\) and give your answer in its simplest form.")
+    answers.append(f"1. {result.numerator}/{result.denominator}")
+
+    a, b = fresh_pair()
+    c1, d = fresh_pair()
+    result = Fraction(a, b) * Fraction(c1, d)
+    questions.append(f"2. Calculate \\({a}/{b} \\times {c1}/{d}\\). Simplify your answer.")
+    answers.append(f"2. {result.numerator}/{result.denominator}")
+
+    a, b = fresh_pair()
+    c1, d = fresh_pair()
+    result = Fraction(a, b) / Fraction(c1, d)
+    questions.append(f"3. Evaluate \\({a}/{b} \\div {c1}/{d}\\).")
+    answers.append(f"3. {result.numerator}/{result.denominator}")
+
+    den = rng.choice([6, 8, 10, 12, 15])
+    num = rng.randint(1, den - 1)
+    multiplier = rng.randint(2, 5)
+    questions.append(f"4. Find the missing numerator: \\(\\frac{{?}}{{{den}}} = \\frac{{{num * multiplier}}}{{{den * multiplier}}}\\).")
+    answers.append(f"4. {num}")
+
+    total = rng.randint(24, 60)
+    part = rng.randint(2, 5)
+    while total % part:
+        total += 1
+    used_fraction = Fraction(rng.randint(1, part - 1), part)
+    remaining = Fraction(1, 1) - used_fraction
+    remaining_items = Fraction(total) * remaining
+    questions.append(
+        f"5. A library has {total} books on a display shelf. "
+        f"\\({used_fraction.numerator}/{used_fraction.denominator}\\) of them are borrowed. "
+        "What fraction of the books remains, and how many books is that?"
+    )
+    answers.append(
+        f"5. Remaining fraction: {remaining.numerator}/{remaining.denominator}; "
+        f"books remaining: {remaining_items.numerator}."
+    )
+
+    # If the conversation already contains this exact fallback set, regenerate once.
+    rendered = "\\n".join(questions)
+    if rendered.lower() in previous:
+        return generate_fraction_questions_fallback(question + " new variation", grade, [])
+    return (
+        "### Fresh fractions practice 🧩\\n\\n"
+        + "\\n\\n".join(questions)
+        + "\\n\\n<details><summary>Answer key</summary>\\n\\n"
+        + "\\n".join(answers)
+        + "\\n\\n</details>\\n\\n"
+        "_These questions were generated with fresh values because the AI provider is temporarily unavailable._"
+    )
+
+
 def generate_questions(question, chunks, grade, history, stream_ph=None):
     style      = grade_style(grade)
     topic_prompt = (
@@ -2418,6 +2497,13 @@ def generate_questions(question, chunks, grade, history, stream_ph=None):
     ans = call_llm(messages, max_tokens=response_token_budget(1600), temperature=0.85, stream_ph=stream_ph)
     if ans and len(ans) > 20:
         return ans, "pdf" if src else "ai", src
+
+    # Keep question generation usable during provider outages with fresh, computed exercises.
+    local_fallback = generate_fraction_questions_fallback(question, grade, history)
+    if local_fallback:
+        if stream_ph:
+            stream_ph.markdown(local_fallback)
+        return local_fallback, "local", "Fresh fallback question generator"
     return None, None, None
 
 # =============================================================================
@@ -2806,6 +2892,7 @@ def show_badge(tier, source):
         "ddg":  ("src-ddg",  "🦆 DuckDuckGo"),
         "wiki": ("src-wiki", "🌐 Wikipedia"),
         "calc": ("src-calc", "🧮 Calculator"),
+        "local": ("src-ai", "✨ Freshly generated practice"),
         "cache": ("src-ai", "⚡ Shared answer memory"),
     }
     if tier in badges:
