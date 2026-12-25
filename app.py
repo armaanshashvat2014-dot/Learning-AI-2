@@ -2295,7 +2295,71 @@ def context_is_relevant(intent, chunks):
 # =============================================================================
 # GENERATE QUESTIONS
 # =============================================================================
+def generate_questions_from_textbook(question, chunks, grade):
+    """Generate readable practice questions from matching textbook sentences without an API."""
+    if not chunks:
+        return None, None
+    q_words = {w for w in re.findall(r"[a-z0-9]+", question.lower())
+               if len(w) > 2 and w not in STOPWORDS}
+    candidates, seen = [], set()
+    for chunk in chunks[:8]:
+        raw = str(chunk.get("text", ""))
+        raw = re.sub(r"(?<=[a-z])-\\s*\\n\\s*(?=[a-z])", "", raw)
+        raw = re.sub(r"\\s+", " ", raw).strip()
+        for sentence in re.split(r"(?<=[.!?])\\s+", raw):
+            sentence = sentence.strip(" •\\t-")
+            words = re.findall(r"[A-Za-z][A-Za-z'-]*", sentence)
+            if not 8 <= len(words) <= 42 or not re.search(r"[.!?]$", sentence):
+                continue
+            if re.search(r"[\\uFFFD\\u25A0\\u25A1]|_{3,}|\\.{4,}", sentence):
+                continue
+            if not re.search(r"\\b(is|are|was|were|has|have|means|refers|because|contains|consists|includes|forms|causes|produces|requires)\\b", sentence, re.I):
+                continue
+            key = re.sub(r"[^a-z0-9]+", " ", sentence.lower()).strip()
+            if key in seen:
+                continue
+            seen.add(key)
+            sent_words = {w for w in re.findall(r"[a-z0-9]+", sentence.lower())
+                          if len(w) > 2 and w not in STOPWORDS}
+            overlap = len(q_words & sent_words)
+            if q_words and overlap == 0:
+                continue
+            candidates.append((overlap, sentence, chunk.get("file", "Uploaded textbook")))
+    candidates.sort(key=lambda item: (item[0], len(item[1].split())), reverse=True)
+    if len(candidates) < 3:
+        return None, None
+    match = re.search(r"\\b(\\d{1,2})\\s+(?:questions|q's|qs)\\b", question.lower())
+    count = max(3, min(int(match.group(1)) if match else 10, 20))
+    selected = candidates[:count]
+    prompts, answers = [], []
+    for index, (_, sentence, _) in enumerate(selected, 1):
+        definition = re.match(r"^([A-Z][A-Za-z0-9 -]{1,45}?)\\s+(?:is|are|means|refers to)\\s+(.+)$", sentence)
+        if definition and len(definition.group(1).split()) <= 6:
+            term = definition.group(1).strip()
+            prompt = f"What is {term.lower()}?" if not term.lower().endswith("s") else f"What are {term.lower()}?"
+        else:
+            prompt = f"Explain this idea in your own words: {sentence}"
+        prompts.append(f"{index}. {prompt}")
+        answers.append(f"{index}. {sentence}")
+    sources = list(dict.fromkeys(item[2] for item in selected if item[2]))
+    source = ", ".join(sources[:2]) if sources else "Uploaded textbook"
+    output = ("**Practice questions from your textbook**\\n\\n"
+              + "\\n".join(prompts)
+              + "\\n\\n**Answer guide**\\n\\n"
+              + "\\n".join(answers)
+              + f"\\n\\n*Source: {source}*")
+    return output, source
+
+
 def generate_questions(question, chunks, grade, history, stream_ph=None):
+    # API-independent path: build questions directly from relevant textbook content.
+    if chunks:
+        local_questions, local_source = generate_questions_from_textbook(question, chunks, grade)
+        if local_questions:
+            if stream_ph:
+                stream_ph.markdown(local_questions)
+            return local_questions, "pdf", local_source
+
     style      = grade_style(grade)
     topic_prompt = (
         f"The student asked: \"{question}\"\n"
