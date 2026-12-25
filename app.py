@@ -2364,7 +2364,7 @@ def generate_questions_from_textbook(question, chunks, grade):
 def generate_fraction_questions_fallback(question, grade, history):
     """Create a fresh fraction practice set when every configured AI provider is unavailable."""
     q = str(question).lower()
-    if not re.search(r"\\bfractions?\\b", q):
+    if not re.search(r"\bfractions?\b", q):
         return None
     rng = random.SystemRandom()
     previous = " ".join(
