@@ -2606,6 +2606,21 @@ def smartloop(question, grade, history, thinking_ph, stream_ph=None):
             stream_ph.markdown(cached_answer)
         return cached_answer, "cache", "Shared Learning AI memory (Cloudflare)"
 
+    # Broad subject-level requests need a simple clarifying question, not an
+    # unnecessary model call just to infer intent. This keeps the tutor usable
+    # even while an external answer provider is temporarily unavailable.
+    broad_request, broad_subject = is_broad_learning_request(question)
+    if broad_request:
+        subject_name = broad_subject.title()
+        msg = (
+            f"Absolutely! Let's learn {subject_name} step by step. 😊\\n\\n"
+            f"Which part of {subject_name} would you like to start with? "
+            "You can name a chapter or topic, or say what feels confusing."
+        )
+        if stream_ph:
+            stream_ph.markdown(msg)
+        return msg, "ai", None
+
     update_phase(thinking_ph, "Understanding question")
     intent = understand_intent(question, history)
     if is_bad_intent(question, intent):
