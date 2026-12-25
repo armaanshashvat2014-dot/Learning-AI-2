@@ -1111,6 +1111,22 @@ RELEVANCE_STOPWORDS = {
     "give","make","show","help","teach","learn","know","mean"
 }
 
+def is_broad_learning_request(question):
+    """Recognize subject-level requests where a tutor should invite a narrower topic."""
+    q = re.sub(r"[^a-z0-9 ]", " ", str(question).lower())
+    q = re.sub(r"\\s+", " ", q).strip()
+    subjects = (
+        "physics", "chemistry", "biology", "science", "math", "mathematics",
+        "history", "geography", "english", "computer science"
+    )
+    asks_to_learn = any(p in q for p in (
+        "help me understand", "teach me", "explain", "help me learn",
+        "i want to learn", "can you teach", "could you help me"
+    ))
+    subject = next((item for item in subjects if item in q), None)
+    return bool(subject and asks_to_learn), subject
+
+
 def answer_matches_question(question, answer):
     q_words = {w for w in re.findall(r"[a-z0-9]+", str(question).lower())
                if len(w) > 2 and w not in RELEVANCE_STOPWORDS}
@@ -1118,7 +1134,19 @@ def answer_matches_question(question, answer):
         return True
     a_words = set(re.findall(r"[a-z0-9]+", str(answer).lower()))
     required = 2 if len(q_words) >= 4 else 1
-    return len(q_words & a_words) >= required
+    if len(q_words & a_words) >= required:
+        return True
+
+    # Broad subject requests often deserve a clarifying question, not a rejection
+    # merely because the tutor's short reply does not repeat the subject word.
+    broad, subject = is_broad_learning_request(question)
+    if broad:
+        clarification_signals = {
+            "topic", "chapter", "area", "which", "specific", "start",
+            "mechanics", "motion", "forces", "energy", "waves", "electricity"
+        }
+        return subject in a_words or bool(a_words & clarification_signals)
+    return False
 
 
 # =============================================================================
@@ -2526,6 +2554,12 @@ def cloudflare_save_answer(question, answer, grade):
         return False
     answer = str(answer or "").strip()
     question = str(question or "").strip()
+    low_answer = answer.lower()
+    if (low_answer in {
+            "i couldn't find a good answer right now. try rephrasing your question!",
+            "i'm having trouble reaching an answer provider right now. your question is fine — please try again in a moment."
+        } or low_answer.startswith("i'm having trouble reaching an answer provider")):
+        return False
     if (len(question) < 8 or len(answer) < 40 or len(answer) > 12000
             or is_refusal(answer) or not answer_matches_question(question, answer)):
         return False
@@ -2617,10 +2651,14 @@ def smartloop(question, grade, history, thinking_ph, stream_ph=None):
                 stream_ph.markdown(ans)
             return ans, tier, src
 
-    msg = "I couldn't find a good answer right now. Try rephrasing your question!"
+    # This is a UI-only fallback. Never pass it to the shared answer cache.
+    msg = (
+        "I'm having trouble reaching an answer provider right now. "
+        "Your question is fine — please try again in a moment."
+    )
     if stream_ph:
         stream_ph.markdown(msg)
-    return msg, "", None
+    return msg, "error", None
 
 # =============================================================================
 # BADGE
