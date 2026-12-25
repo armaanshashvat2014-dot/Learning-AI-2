@@ -2158,17 +2158,15 @@ QUESTION_REQUEST_WORDS = [
 
 def is_question_request(q):
     ql = re.sub(r"[^a-z0-9]+", " ", str(q).lower()).strip()
-    ql = re.sub(r"maths?(?:ematics)?questions?", "math question", ql)
+    ql = re.sub(r"\bmaths?(?:ematics)?questions?\b", "math question", ql)
     if any(phrase in ql for phrase in QUESTION_REQUEST_WORDS):
         return True
-    # Also recognise singular requests such as "give me a mathquestion on fractions".
+    # Allow a topic word between the request and "questions", e.g.
+    # "give more decimals' questions" or "can you make algebra questions".
     return bool(re.search(
-        r"\b(?:give|make|create|generate|write|ask)\b.{0,55}\b"
-        r"(?:a|one|some)?\s*(?:(?:math|maths|mathematics)\s*)?"
-        r"questions?\b",
+        r"\b(?:give|make|create|generate|write|ask)\b.{0,75}\bquestions?\b",
         ql
     ))
-
 def requested_grade(q):
     """Respect an explicit grade in the prompt without changing app settings."""
     match = re.search(r"\bgrade\s*(10|[1-9])\b|\b(10|[1-9])(?:st|nd|rd|th)[- ]grade\b", q, re.I)
@@ -2460,14 +2458,58 @@ def generate_questions_from_textbook(question, chunks, grade):
 
 
 def generate_fraction_questions_fallback(question, grade, history):
-    """Create a fresh fraction practice set when every configured AI provider is unavailable."""
+    """Create fresh decimal or fraction practice when every configured AI provider is unavailable."""
     q = str(question).lower()
-    if not re.search(r"\bfractions?\b", q):
-        return None
     rng = random.SystemRandom()
     previous = " ".join(
         str(item.get("content", "")) for item in (history or [])[-8:]
     ).lower()
+
+    if re.search(r"\bdecimals?\b", q):
+        def dtext(value):
+            return f"{value:.4f}".rstrip("0").rstrip(".")
+
+        # Use exact rational arithmetic, with terminating decimal results.
+        a, b = rng.randint(12, 985) / 100, rng.randint(11, 875) / 100
+        add = Fraction(str(a)) + Fraction(str(b))
+        questions = [
+            f"1. Work out {dtext(a)} + {dtext(b)}.",
+        ]
+        answers = [f"1. {dtext(float(add))}"]
+
+        larger, smaller = max(a, b), min(a, b)
+        diff = Fraction(str(larger)) - Fraction(str(smaller))
+        questions.append(f"2. Calculate {dtext(larger)} − {dtext(smaller)}.")
+        answers.append(f"2. {dtext(float(diff))}")
+
+        x, y = rng.randint(12, 99) / 10, rng.randint(11, 89) / 10
+        product = Fraction(str(x)) * Fraction(str(y))
+        questions.append(f"3. Multiply {dtext(x)} × {dtext(y)}.")
+        answers.append(f"3. {dtext(float(product))}")
+
+        divisor = rng.choice([2, 4, 5, 10, 20, 25])
+        quotient = rng.randint(120, 999) / 100
+        dividend = quotient * divisor
+        questions.append(f"4. Work out {dtext(dividend)} ÷ {divisor}.")
+        answers.append(f"4. {dtext(quotient)}")
+
+        value = rng.randint(1001, 99999) / 1000
+        rounded = round(value, 2)
+        questions.append(f"5. Round {dtext(value)} to 2 decimal places.")
+        answers.append(f"5. {rounded:.2f}")
+
+        rendered = "\n".join(questions)
+        if rendered.lower() in previous:
+            return generate_fraction_questions_fallback(question + " new variation", grade, [])
+        return (
+            "### Fresh decimals practice 🔢\n\n"
+            + "\n\n".join(questions)
+            + "\n\n**Answer key**\n\n"
+            + "\n".join(answers)
+        )
+
+    if not re.search(r"\bfractions?\b", q):
+        return None
     used = set()
 
     def fresh_pair():
@@ -2476,11 +2518,9 @@ def generate_fraction_questions_fallback(question, grade, history):
             if a != b and (a, b) not in used:
                 used.add((a, b))
                 return a, b
-        a, b = rng.randint(2, 12), rng.randint(2, 12)
-        return a, b
+        return rng.randint(2, 12), rng.randint(2, 12)
 
     questions, answers = [], []
-    # Different mathematical structures are assembled from fresh values each run.
     a, b = fresh_pair()
     c1, d = fresh_pair()
     op = rng.choice(["+", "-"])
@@ -2523,19 +2563,15 @@ def generate_fraction_questions_fallback(question, grade, history):
         f"books remaining: {remaining_items.numerator}."
     )
 
-    # If the conversation already contains this exact fallback set, regenerate once.
-    rendered = "\\n".join(questions)
+    rendered = "\n".join(questions)
     if rendered.lower() in previous:
         return generate_fraction_questions_fallback(question + " new variation", grade, [])
     return (
-        "### Fresh fractions practice 🧩\\n\\n"
-        + "\\n\\n".join(questions)
-        + "\\n\\n**Answer key**\\n\\n"
-        + "\\n".join(answers)
-        + "\\n\\n"
-        "_These questions were generated with fresh values because the AI provider is temporarily unavailable._"
+        "### Fresh fractions practice 🧩\n\n"
+        + "\n\n".join(questions)
+        + "\n\n**Answer key**\n\n"
+        + "\n".join(answers)
     )
-
 
 def generate_questions(question, chunks, grade, history, stream_ph=None):
     style      = grade_style(grade)
