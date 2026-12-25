@@ -3368,9 +3368,9 @@ if not messages:
 
 def format_chat_message(value):
     """Render literal escaped line breaks as real paragraphs for readable chat."""
-    rendered = str(value or "").replace("\\r\\n", "\\n").replace("\\r", "\\n")
-    rendered = rendered.replace("\\\\n", "\\n")
-    rendered = re.sub(r"\\n{3,}", "\\n\\n", rendered)
+    rendered = str(value or "").replace("\r\n", "\n").replace("\r", "\n")
+    rendered = rendered.replace("\\n", "\n")
+    rendered = re.sub(r"\n{3,}", "\n\n", rendered)
     return rendered
 
 
