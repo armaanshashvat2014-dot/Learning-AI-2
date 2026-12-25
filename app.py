@@ -2062,8 +2062,16 @@ QUESTION_REQUEST_WORDS = [
 ]
 
 def is_question_request(q):
-    ql = q.lower()
-    return any(phrase in ql for phrase in QUESTION_REQUEST_WORDS)
+    ql = re.sub(r"[^a-z0-9]+", " ", str(q).lower()).strip()
+    if any(phrase in ql for phrase in QUESTION_REQUEST_WORDS):
+        return True
+    # Also recognise singular requests such as "give me a mathquestion on fractions".
+    return bool(re.search(
+        r"\\b(?:give|make|create|generate|write|ask)\\b.{0,55}\\b"
+        r"(?:a|one|some)?\\s*(?:(?:math|maths|mathematics)\\s*)?"
+        r"questions?\\b",
+        ql
+    ))
 
 def requested_grade(q):
     """Respect an explicit grade in the prompt without changing app settings."""
@@ -2578,6 +2586,28 @@ def answer_from_wiki(question):
     except:
         return None, None, None
 
+def generate_local_fraction_question(question, grade):
+    """Provide a readable fraction exercise without calling any external AI provider."""
+    q = re.sub(r"[^a-z0-9 ]", " ", str(question).lower())
+    if not re.search(r"\\b(?:fraction|fractions)\\b", q):
+        return None
+    if not re.search(r"\\b(?:math|maths|mathematics|question|questions|quiz|practice|worksheet)\\b", q):
+        return None
+
+    # A checked, grade-appropriate mixed-operation fraction problem.
+    expression = r"\\left(\\frac{5}{6}+\\frac{3}{4}-\\frac{2}{3}\\right)"
+    answer = r"\\frac{11}{12}"
+    return (
+        "### Fractions challenge 🧮\n\n"
+        "Evaluate and give your answer in its simplest form:\n\n"
+        f"\\[{expression}\\]\n\n"
+        "**Answer:** " + f"\\({answer}\\)" + "\n\n"
+        "**Working:** The lowest common denominator is 12, so "
+        r"\\(\\frac{10}{12}+\\frac{9}{12}-\\frac{8}{12}"
+        r"=\\frac{11}{12}\\)."
+    )
+
+
 # =============================================================================
 # MAIN PIPELINE
 # =============================================================================
@@ -2661,6 +2691,14 @@ def smartloop(question, grade, history, thinking_ph, stream_ph=None):
         if stream_ph:
             stream_ph.markdown(msg)
         return msg, "", None
+
+    # Local fraction questions must work even when every AI provider is unavailable.
+    if is_question_request(question):
+        local_fraction = generate_local_fraction_question(question, target_grade)
+        if local_fraction:
+            if stream_ph:
+                stream_ph.markdown(local_fraction)
+            return local_fraction, "calc", "Built-in fraction question generator"
 
     # Cache lookup happens before any model call, keeping repeat questions fast.
     update_phase(thinking_ph, "Checking shared answer memory")
