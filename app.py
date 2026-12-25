@@ -1868,6 +1868,8 @@ def extract_pdf(fname, file_mtime, file_size):
     """Extract searchable text from one textbook; cached per unchanged file."""
     chunks = []
     doc = None
+    metadata = infer_book_metadata(fname)
+    opening_text = []
     try:
         doc = fitz.open(fname)
         for page_num, page in enumerate(doc):
@@ -1876,8 +1878,10 @@ def extract_pdf(fname, file_mtime, file_size):
             if len(text) > 60:
                 text = re.sub(r'([a-z])([A-Z])', r'\1 \2', text)
                 text = re.sub(r'([.!?,;:])([A-Za-z])', r'\1 \2', text)
+                if page_num < 3:
+                    opening_text.append(text)
+                    metadata = infer_book_metadata(fname, "\n".join(opening_text))
                 words = set(re.sub(r'[^a-z0-9 ]', ' ', text.lower()).split())
-                metadata = infer_book_metadata(fname, text if page_num < 3 else "")
                 chunks.append({
                     "text": text[:2200],
                     "words": words,
