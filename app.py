@@ -2067,7 +2067,7 @@ def is_question_request(q):
         return True
     # Also recognise singular requests such as "give me a mathquestion on fractions".
     return bool(re.search(
-        r"\\b(?:give|make|create|generate|write|ask)\\b.{0,55}\\b"
+        r"\b(?:give|make|create|generate|write|ask)\\b.{0,55}\\b"
         r"(?:a|one|some)?\\s*(?:(?:math|maths|mathematics)\\s*)?"
         r"questions?\\b",
         ql
@@ -2321,7 +2321,7 @@ def generate_questions_from_textbook(question, chunks, grade):
                 continue
             if re.search(r"[\\uFFFD\\u25A0\\u25A1]|_{3,}|\\.{4,}", sentence):
                 continue
-            if not re.search(r"\\b(is|are|was|were|has|have|means|refers|because|contains|consists|includes|forms|causes|produces|requires)\\b", sentence, re.I):
+            if not re.search(r"\b(is|are|was|were|has|have|means|refers|because|contains|consists|includes|forms|causes|produces|requires)\\b", sentence, re.I):
                 continue
             key = re.sub(r"[^a-z0-9]+", " ", sentence.lower()).strip()
             if key in seen:
@@ -2336,7 +2336,7 @@ def generate_questions_from_textbook(question, chunks, grade):
     candidates.sort(key=lambda item: (item[0], len(item[1].split())), reverse=True)
     if len(candidates) < 3:
         return None, None
-    match = re.search(r"\\b(\\d{1,2})\\s+(?:questions|q's|qs)\\b", question.lower())
+    match = re.search(r"\b(\\d{1,2})\\s+(?:questions|q's|qs)\\b", question.lower())
     count = max(3, min(int(match.group(1)) if match else 10, 20))
     selected = candidates[:count]
     prompts, answers = [], []
@@ -2589,21 +2589,21 @@ def answer_from_wiki(question):
 def generate_local_fraction_question(question, grade):
     """Provide a readable fraction exercise without calling any external AI provider."""
     q = re.sub(r"[^a-z0-9 ]", " ", str(question).lower())
-    if not re.search(r"\\b(?:fraction|fractions)\\b", q):
+    if not re.search(r"\b(?:fraction|fractions)\\b", q):
         return None
-    if not re.search(r"\\b(?:math|maths|mathematics|question|questions|quiz|practice|worksheet)\\b", q):
+    if not re.search(r"\b(?:math|maths|mathematics|question|questions|quiz|practice|worksheet)\\b", q):
         return None
 
     # A checked, grade-appropriate mixed-operation fraction problem.
-    expression = r"\\left(\\frac{5}{6}+\\frac{3}{4}-\\frac{2}{3}\\right)"
-    answer = r"\\frac{11}{12}"
+    expression = r"\left(\\frac{5}{6}+\\frac{3}{4}-\\frac{2}{3}\\right)"
+    answer = r"\frac{11}{12}"
     return (
         "### Fractions challenge 🧮\n\n"
         "Evaluate and give your answer in its simplest form:\n\n"
         f"\\[{expression}\\]\n\n"
         "**Answer:** " + f"\\({answer}\\)" + "\n\n"
         "**Working:** The lowest common denominator is 12, so "
-        r"\\(\\frac{10}{12}+\\frac{9}{12}-\\frac{8}{12}"
+        r"\(\\frac{10}{12}+\\frac{9}{12}-\\frac{8}{12}"
         r"=\\frac{11}{12}\\)."
     )
 
