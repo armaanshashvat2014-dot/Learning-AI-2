@@ -2998,6 +2998,20 @@ def smartloop(question, grade, history, thinking_ph, stream_ph=None):
             stream_ph.markdown(msg)
         return msg, "starter", None
 
+    # SCIENCE SOURCE ROUTING: prefer retrieved reference material before model knowledge.
+    # If no strong sourced result is available, continue through the normal AI pipeline.
+    science_subject = infer_question_subject(question)
+    if (science_subject in {"Science", "Biology", "Physics", "Chemistry"}
+            and not is_question_request(question)
+            and not wants_original_content(question)):
+        update_phase(thinking_ph, "Checking scientific reference data")
+        for source_fn in (answer_from_duckduckgo, answer_from_wiki):
+            sourced_answer, sourced_tier, _ = source_fn(question)
+            if sourced_answer and len(str(sourced_answer).strip()) >= 45:
+                if stream_ph:
+                    stream_ph.markdown(sourced_answer)
+                return sourced_answer, sourced_tier, "Sourced Data"
+
     update_phase(thinking_ph, "Understanding question")
     intent = understand_intent(question, history)
     if is_bad_intent(question, intent):
