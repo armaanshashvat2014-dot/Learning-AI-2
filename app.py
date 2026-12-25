@@ -3366,6 +3366,42 @@ if not messages:
             f"**What are we learning today?**"
         )
 
+def format_chat_message(value):
+    """Render literal escaped line breaks as real paragraphs for readable chat."""
+    rendered = str(value or "").replace("\\r\\n", "\\n").replace("\\r", "\\n")
+    rendered = rendered.replace("\\\\n", "\\n")
+    rendered = re.sub(r"\\n{3,}", "\\n\\n", rendered)
+    return rendered
+
+
+st.markdown("""
+<style>
+[data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] {
+    font-family: Inter, "Segoe UI", Roboto, Arial, sans-serif !important;
+    font-size: 16px !important;
+    line-height: 1.7 !important;
+    letter-spacing: 0.01em !important;
+    overflow-wrap: anywhere !important;
+}
+[data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] p {
+    margin: 0 0 0.85rem 0 !important;
+    line-height: 1.7 !important;
+}
+[data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] li {
+    margin: 0.25rem 0 !important;
+    line-height: 1.65 !important;
+}
+[data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] h1,
+[data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] h2,
+[data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] h3 {
+    line-height: 1.35 !important;
+    margin-top: 1rem !important;
+    margin-bottom: 0.65rem !important;
+}
+</style>
+""", unsafe_allow_html=True)
+
+
 for message_index, msg in enumerate(messages):
     if not isinstance(msg, dict):
         continue
@@ -3374,7 +3410,7 @@ for message_index, msg in enumerate(messages):
         f"{st.session_state.current_chat}:{message_index}:{msg.get('content', '')}".encode("utf-8")
     ).hexdigest()[:16]
     with st.chat_message(role):
-        st.markdown(str(msg.get("content", "")))
+        st.markdown(format_chat_message(msg.get("content", "")))
         if role == "user" and msg.get("image_preview"):
             try:
                 st.image(base64.b64decode(msg["image_preview"].split(",", 1)[1]), caption="Attached image")
