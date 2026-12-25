@@ -1896,6 +1896,12 @@ def extract_pdf(fname, file_mtime, file_size):
     finally:
         if doc is not None:
             doc.close()
+    # The first pages may reveal the subject only after the title/contents pages.
+    # Apply the final book-level classification to every page in that PDF.
+    for chunk in chunks:
+        chunk["grade"] = metadata["grade"]
+        chunk["subject"] = metadata["subject"]
+        chunk["book"] = metadata["book"]
     return chunks
 
 def load_all_pdfs(grade):
@@ -2120,7 +2126,12 @@ def keyword_search(q):
         if book_grade is not None and book_grade not in allowed_grades:
             continue
         book_subject = chunk.get("subject", "General")
-        if asked_subject and book_subject not in {asked_subject, "General"}:
+        compatible_subjects = {asked_subject, "General"} if asked_subject else set()
+        if asked_subject in {"Biology", "Physics", "Chemistry"}:
+            compatible_subjects.add("Science")
+        if asked_subject == "Science":
+            compatible_subjects.update({"Biology", "Physics", "Chemistry"})
+        if asked_subject and book_subject not in compatible_subjects:
             continue
         score = len(q_words & chunk["words"])
         if score >= 1:
