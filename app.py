@@ -2063,6 +2063,7 @@ QUESTION_REQUEST_WORDS = [
 
 def is_question_request(q):
     ql = re.sub(r"[^a-z0-9]+", " ", str(q).lower()).strip()
+    ql = re.sub(r"maths?(?:ematics)?questions?", "math question", ql)
     if any(phrase in ql for phrase in QUESTION_REQUEST_WORDS):
         return True
     # Also recognise singular requests such as "give me a mathquestion on fractions".
@@ -2587,28 +2588,23 @@ def answer_from_wiki(question):
         return None, None, None
 
 def generate_local_fraction_question(question, grade):
-    """Provide a readable fraction exercise without calling any external AI provider."""
+    """Generate a readable fraction exercise without relying on LaTeX rendering or an AI API."""
     q = re.sub(r"[^a-z0-9 ]", " ", str(question).lower())
     if not re.search(r"\b(?:fraction|fractions)\b", q):
         return None
     if not re.search(r"\b(?:math|maths|mathematics|question|questions|quiz|practice|worksheet)\b", q):
         return None
 
-    # A checked, grade-appropriate mixed-operation fraction problem.
-    expression = r"\left(\frac{5}{6}+\frac{3}{4}-\frac{2}{3}\right)"
-    answer = r"\frac{11}{12}"
     return (
         "### Fractions challenge 🧮\n\n"
         "Evaluate and give your answer in its simplest form:\n\n"
-        f"\[{expression}\]\n\n"
-        "**Answer:** " + f"\({answer}\)" + "\n\n"
-        "**Working:** The lowest common denominator is 12, so "
-        r"\(\frac{10}{12}+\frac{9}{12}-\frac{8}{12}"
-        r"=\frac{11}{12}\)."
+        "**(5/6 + 3/4 - 2/3)**\n\n"
+        "**Answer:** 11/12\n\n"
+        "**Working:** The lowest common denominator is 12:\n\n"
+        "10/12 + 9/12 - 8/12 = 11/12."
     )
 
 
-# =============================================================================
 # MAIN PIPELINE
 # =============================================================================
 
