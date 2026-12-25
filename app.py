@@ -2,6 +2,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 import re, os, time, itertools, json, hashlib, base64, io, tempfile, random
 from fractions import Fraction
+from decimal import Decimal, localcontext, ROUND_HALF_UP
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import ipaddress, socket
 import warnings, logging
@@ -2458,45 +2459,48 @@ def generate_questions_from_textbook(question, chunks, grade):
 
 
 def generate_fraction_questions_fallback(question, grade, history):
-    """Create fresh decimal or fraction practice when every configured AI provider is unavailable."""
+    """Generate checked, fresh decimal/fraction practice without depending on a model."""
     q = str(question).lower()
     rng = random.SystemRandom()
     previous = " ".join(
         str(item.get("content", "")) for item in (history or [])[-8:]
     ).lower()
 
-    if re.search(r"\bdecimals?\b", q):
-        def dtext(value):
-            return f"{value:.4f}".rstrip("0").rstrip(".")
+    def decimal_text(value, places=4):
+        value = value if isinstance(value, Fraction) else Fraction(str(value))
+        with localcontext() as ctx:
+            ctx.prec = 24
+            result = Decimal(value.numerator) / Decimal(value.denominator)
+            rendered = format(result.quantize(Decimal("1." + "0" * places)), "f")
+        return rendered.rstrip("0").rstrip(".") if "." in rendered else rendered
 
-        # Use exact rational arithmetic, with terminating decimal results.
-        a, b = rng.randint(12, 985) / 100, rng.randint(11, 875) / 100
-        add = Fraction(str(a)) + Fraction(str(b))
-        questions = [
-            f"1. Work out {dtext(a)} + {dtext(b)}.",
-        ]
-        answers = [f"1. {dtext(float(add))}"]
+    if re.search(r"\bdecimals?\b", q):
+        a = Fraction(rng.randint(125, 9850), 100)
+        b = Fraction(rng.randint(111, 8750), 100)
+        total = a + b
+        questions = [f"1. Work out {decimal_text(a)} + {decimal_text(b)}."]
+        answers = [f"1. {decimal_text(total)}"]
 
         larger, smaller = max(a, b), min(a, b)
-        diff = Fraction(str(larger)) - Fraction(str(smaller))
-        questions.append(f"2. Calculate {dtext(larger)} − {dtext(smaller)}.")
-        answers.append(f"2. {dtext(float(diff))}")
+        questions.append(f"2. Calculate {decimal_text(larger)} − {decimal_text(smaller)}.")
+        answers.append(f"2. {decimal_text(larger - smaller)}")
 
-        x, y = rng.randint(12, 99) / 10, rng.randint(11, 89) / 10
-        product = Fraction(str(x)) * Fraction(str(y))
-        questions.append(f"3. Multiply {dtext(x)} × {dtext(y)}.")
-        answers.append(f"3. {dtext(float(product))}")
+        x, y = Fraction(rng.randint(12, 99), 10), Fraction(rng.randint(11, 89), 10)
+        questions.append(f"3. Multiply {decimal_text(x)} × {decimal_text(y)}.")
+        answers.append(f"3. {decimal_text(x * y)}")
 
         divisor = rng.choice([2, 4, 5, 10, 20, 25])
-        quotient = rng.randint(120, 999) / 100
+        quotient = Fraction(rng.randint(120, 999), 100)
         dividend = quotient * divisor
-        questions.append(f"4. Work out {dtext(dividend)} ÷ {divisor}.")
-        answers.append(f"4. {dtext(quotient)}")
+        questions.append(f"4. Work out {decimal_text(dividend)} ÷ {divisor}.")
+        answers.append(f"4. {decimal_text(quotient)}")
 
-        value = rng.randint(1001, 99999) / 1000
-        rounded = round(value, 2)
-        questions.append(f"5. Round {dtext(value)} to 2 decimal places.")
-        answers.append(f"5. {rounded:.2f}")
+        thousandths = rng.randint(1001, 99999)
+        rounded_hundredths = (thousandths + 5) // 10
+        value_text = f"{thousandths // 1000}.{thousandths % 1000:03d}"
+        rounded_text = f"{rounded_hundredths // 100}.{rounded_hundredths % 100:02d}"
+        questions.append(f"5. Round {value_text} to 2 decimal places.")
+        answers.append(f"5. {rounded_text}")
 
         rendered = "\n".join(questions)
         if rendered.lower() in previous:
@@ -2510,8 +2514,8 @@ def generate_fraction_questions_fallback(question, grade, history):
 
     if not re.search(r"\bfractions?\b", q):
         return None
-    used = set()
 
+    used = set()
     def fresh_pair():
         for _ in range(30):
             a, b = rng.randint(2, 12), rng.randint(2, 12)
@@ -2581,7 +2585,13 @@ def generate_questions(question, chunks, grade, history, stream_ph=None):
         "Reply in format: Subject: X | Topic: Y\n"
         "If unclear, make a reasonable guess."
     )
-    topic_info = call_llm_short(topic_prompt, max_tokens=30) or "General"
+    q_lower = str(question).lower()
+    obvious_local_topic = bool(re.search(r"\b(decimals?|fractions?)\b", q_lower))
+    topic_info = (
+        "Mathematics: " + ("decimals" if re.search(r"\bdecimals?\b", q_lower) else "fractions")
+        if obvious_local_topic
+        else (call_llm_short(topic_prompt, max_tokens=30) or "General")
+    )
 
     if chunks:
         context = "\n\n---\n\n".join(c["text"] for c in chunks[:4])
@@ -2632,12 +2642,20 @@ def generate_questions(question, chunks, grade, history, stream_ph=None):
     if ans and len(ans) > 20:
         return ans, "pdf" if src else "ai", src
 
-    # Keep question generation usable during provider outages with fresh, computed exercises.
+    # Offline path: use indexed textbook material when available, then checked
+    # local maths generators. The same request stays useful if every model is down.
+    textbook_set, textbook_source = generate_questions_from_textbook(question, chunks, grade) if chunks else (None, None)
+    if textbook_set:
+        if stream_ph:
+            stream_ph.markdown(textbook_set)
+        return textbook_set, "local", textbook_source
+
     local_fallback = generate_fraction_questions_fallback(question, grade, history)
     if local_fallback:
         if stream_ph:
             stream_ph.markdown(local_fallback)
-        return local_fallback, "local", "Fresh fallback question generator"
+        return local_fallback, "local", "Offline practice generator"
+
     return None, None, None
 
 # =============================================================================
