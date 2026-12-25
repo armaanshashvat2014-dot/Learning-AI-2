@@ -1822,10 +1822,46 @@ Select your grade to get started</div></div>
 def get_allowed_grades(grade):
     return [grade, grade + 1] if grade < 10 else [grade]
 
-def grade_matches_file(fname, allowed_grades):
-    # Match whole grade numbers, not any occurrence of a digit inside a filename.
+def infer_book_metadata(fname, first_pages=""):
+    """Infer only metadata supported by the filename or the book's own opening pages."""
     name = os.path.splitext(os.path.basename(fname))[0].lower()
-    return any(re.search(rf"(?<!\d){g}(?!\d)", name) for g in allowed_grades)
+    grade_match = re.search(r"(?<!\d)(10|[1-9])(?!\d)", name)
+    grade = int(grade_match.group(1)) if grade_match else None
+    tokens = re.sub(r"[^a-z0-9]+", " ", name).split()
+    subject = "General"
+    subject_rules = [
+        ("Mathematics", ("math", "maths", "mathematics")),
+        ("Science", ("sci", "science")),
+        ("English", ("eng", "english")),
+        ("Hindi", ("hindi",)),
+        ("Biology", ("biology", "bio")),
+        ("Physics", ("physics", "phy")),
+        ("Chemistry", ("chemistry", "chem")),
+        ("Geography", ("geography", "geo")),
+        ("History", ("history", "hist")),
+    ]
+    for label, keys in subject_rules:
+        if any(token in keys for token in tokens):
+            subject = label
+            break
+    if subject == "General" and first_pages:
+        opening = first_pages[:5000].lower()
+        clues = [
+            ("Mathematics", ("mathematics", "mathematical", "fractions", "algebra")),
+            ("Science", ("science", "scientific", "biology", "chemistry", "physics")),
+            ("English", ("english", "language and literature", "grammar")),
+            ("Hindi", ("हिंदी", "हिन्दी")),
+        ]
+        scores = [(label, sum(opening.count(word) for word in words)) for label, words in clues]
+        best = max(scores, key=lambda item: item[1]) if scores else ("General", 0)
+        if best[1] >= 2:
+            subject = best[0]
+    return {"grade": grade, "subject": subject, "book": os.path.basename(fname)}
+
+
+def grade_matches_file(fname, allowed_grades):
+    metadata = infer_book_metadata(fname)
+    return metadata["grade"] in allowed_grades
 
 @st.cache_resource(show_spinner=False)
 def extract_pdf(fname, file_mtime, file_size):
@@ -1841,11 +1877,15 @@ def extract_pdf(fname, file_mtime, file_size):
                 text = re.sub(r'([a-z])([A-Z])', r'\1 \2', text)
                 text = re.sub(r'([.!?,;:])([A-Za-z])', r'\1 \2', text)
                 words = set(re.sub(r'[^a-z0-9 ]', ' ', text.lower()).split())
+                metadata = infer_book_metadata(fname, text if page_num < 3 else "")
                 chunks.append({
-                    "text": text[:1500],
+                    "text": text[:2200],
                     "words": words,
                     "file": fname,
-                    "page": page_num + 1
+                    "page": page_num + 1,
+                    "grade": metadata["grade"],
+                    "subject": metadata["subject"],
+                    "book": metadata["book"]
                 })
     except Exception as e:
         print(f"PDF error {fname}: {type(e).__name__}: {e}")
@@ -1855,12 +1895,13 @@ def extract_pdf(fname, file_mtime, file_size):
     return chunks
 
 def load_all_pdfs(grade):
-    allowed = get_allowed_grades(grade)
+    # Index every available textbook once. Queries are then filtered by grade/subject,
+    # so changing grade does not leave other books unread.
     pdf_files = sorted(
         f for f in os.listdir(".")
         if f.lower().endswith(".pdf") and os.path.isfile(f)
     )
-    grade_files = [f for f in pdf_files if grade_matches_file(f, allowed)]
+    grade_files = pdf_files
 
     # Avoid indexing duplicate *_Sci aliases when their base PDF is present.
     available = set(pdf_files)
@@ -2025,6 +2066,28 @@ def solve_math(q):
         return None, None
 
 # =============================================================================
+# TEXTBOOK SUBJECT CLASSIFICATION + KEYWORD SEARCH
+# =============================================================================
+def infer_question_subject(question):
+    q = str(question).lower()
+    rules = [
+        ("Mathematics", r"\b(math|maths|mathematics|fraction|algebra|geometry|equation|ratio|number)\b"),
+        ("Science", r"\b(science|scientific|cell|respiration|force|energy|matter|atom|electricity)\b"),
+        ("English", r"\b(english|grammar|poem|poetry|prose|comprehension|literature)\b"),
+        ("Hindi", r"\b(hindi|हिंदी|हिन्दी)\b"),
+        ("Biology", r"\b(biology|organism|photosynthesis|ecosystem)\b"),
+        ("Physics", r"\b(physics|velocity|speed|motion|wave|circuit)\b"),
+        ("Chemistry", r"\b(chemistry|chemical|compound|element|reaction)\b"),
+        ("Geography", r"\b(geography|climate|map|river|population)\b"),
+        ("History", r"\b(history|historical|empire|civilization|revolution)\b"),
+    ]
+    for subject, pattern in rules:
+        if re.search(pattern, q):
+            return subject
+    return None
+
+
+# =============================================================================
 # STOPWORDS + KEYWORD SEARCH
 # =============================================================================
 STOPWORDS = {
@@ -2042,10 +2105,26 @@ def keyword_search(q):
     q_words = set(re.sub(r'[^a-z0-9 ]',' ',q.lower()).split()) - STOPWORDS
     if not q_words:
         return []
+    asked_grade = requested_grade(q) or st.session_state.grade
+    allowed_grades = {asked_grade}
+    if asked_grade < 10:
+        allowed_grades.add(asked_grade + 1)
+    asked_subject = infer_question_subject(q)
     scored = []
     for chunk in PDF_CHUNKS:
+        book_grade = chunk.get("grade")
+        if book_grade is not None and book_grade not in allowed_grades:
+            continue
+        book_subject = chunk.get("subject", "General")
+        if asked_subject and book_subject not in {asked_subject, "General"}:
+            continue
         score = len(q_words & chunk["words"])
         if score >= 1:
+            # Prefer the exact grade and a known subject match.
+            if book_grade == asked_grade:
+                score += 1
+            if asked_subject and book_subject == asked_subject:
+                score += 1
             scored.append((score, chunk))
     scored.sort(key=lambda x: x[0], reverse=True)
     return scored[:8]
@@ -2166,8 +2245,12 @@ def extract_answer_from_text(question, chunks, grade):
             top.append(sent)
         if len(top) >= 6:
             break
-    if not top and chunks:
-        top = [chunks[0]["text"][:600]]
+    # Require meaningful lexical evidence; never answer from a random first page.
+    if not top or (len(q_words) >= 2 and max(
+        (len(q_words & set(re.sub(r'[^a-z0-9 ]',' ',sent.lower()).split()))
+         for sent in top), default=0
+    ) < 2):
+        return None
     if not top:
         return None
     src    = chunks[0]["file"]
@@ -2763,6 +2846,24 @@ def smartloop(question, grade, history, thinking_ph, stream_ph=None):
         if stream_ph:
             stream_ph.markdown(cached_answer)
         return cached_answer, "cache", "Shared Learning AI memory (Cloudflare)"
+
+    # LOCAL-FIRST TEXTBOOK ROUTING: no intent model, judge model, or answer API
+    # is called when the indexed books contain a strong, grade/subject-matched answer.
+    if not is_question_request(question) and not wants_original_content(question):
+        update_phase(thinking_ph, "Searching all textbooks")
+        local_candidates = keyword_search(question)
+        if local_candidates:
+            top_score = local_candidates[0][0]
+            strong_chunks = [chunk for score, chunk in local_candidates[:8]
+                             if score >= max(2, top_score - 1)]
+            if strong_chunks:
+                local_answer = extract_answer_from_text(question, strong_chunks, target_grade)
+                if local_answer and len(local_answer) >= 80:
+                    if stream_ph:
+                        stream_ph.markdown(local_answer)
+                    source = strong_chunks[0].get("book") or strong_chunks[0].get("file")
+                    page = strong_chunks[0].get("page")
+                    return local_answer, "pdf", f"{source} · page {page} · local textbook lookup"
 
     # Give broad subject requests a useful mini-lesson immediately.
     # This local starter is not stored in shared answer memory.
