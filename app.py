@@ -2361,14 +2361,6 @@ def generate_questions_from_textbook(question, chunks, grade):
 
 
 def generate_questions(question, chunks, grade, history, stream_ph=None):
-    # API-independent path: build questions directly from relevant textbook content.
-    if chunks:
-        local_questions, local_source = generate_questions_from_textbook(question, chunks, grade)
-        if local_questions:
-            if stream_ph:
-                stream_ph.markdown(local_questions)
-            return local_questions, "pdf", local_source
-
     style      = grade_style(grade)
     topic_prompt = (
         f"The student asked: \"{question}\"\n"
@@ -2397,14 +2389,21 @@ def generate_questions(question, chunks, grade, history, stream_ph=None):
             "content": (
                 f"You are {st.session_state.ai_profile.get('name', 'SmartLoop AI')}, expert tutor for Grade {grade}. {style}\n"
                 f"{ai_behavior_prompt()}\n\n"
-                "Generate practice questions when asked.\n"
-                "RULES:\n"                "- Follow every stated topic, format, source, and difficulty requirement\n"
-                "- If the student requests an original text or passage, invent one and never use textbook material\n"
-                "- Include only the question types and writing tasks the student requested\n"
-                "- Number each question clearly\n"
-                "- Add answers at the end unless the student asks for a test without answers\n"
-                f"- Make questions appropriate for Grade {grade}\n"
-                "- NEVER refuse"
+                "You are a creative assessment designer, not a template repeater.\n"
+                "Create fresh, original questions for every request. Think through the topic and invent suitable values, contexts, and question structures.\n"
+                "VARY the question types: direct calculations, multi-step problems, missing-value questions, comparisons, error-spotting, reasoning, and short real-world scenarios when suitable. Do not force every type into every set.\n"
+                "Never reuse a fixed example, fixed numbers, or a memorized question. Do not repeat questions from earlier assistant messages in the conversation.\n"
+                "For a request for more questions, make a genuinely new set, not a reprint or paraphrase of the previous set.\n"
+                "RULES:\n"
+                "- Follow every stated topic, format, source, count, and difficulty requirement.\n"
+                "- Use textbook context when supplied, but write original questions that test its ideas rather than copying sentences.\n"
+                "- If the student requests an original text or passage, invent one and never use textbook material.\n"
+                "- Include only the question types and writing tasks the student requested.\n"
+                "- Number each question clearly and make the wording unambiguous.\n"
+                "- Add a checked answer key at the end unless the student asks for questions only or a test without answers.\n"
+                f"- Make questions appropriate for Grade {grade}.\n"
+                "- Before responding, check that every question is different, solvable, and has a correct answer.\n"
+                "- NEVER refuse."
             )
         },
         {
@@ -2415,7 +2414,8 @@ def generate_questions(question, chunks, grade, history, stream_ph=None):
             )
         }
     ]
-    ans = call_llm(messages, max_tokens=response_token_budget(1000), temperature=0.5, stream_ph=stream_ph)
+    # Higher temperature encourages original question structures and values instead of repetitive templates.
+    ans = call_llm(messages, max_tokens=response_token_budget(1600), temperature=0.85, stream_ph=stream_ph)
     if ans and len(ans) > 20:
         return ans, "pdf" if src else "ai", src
     return None, None, None
@@ -2587,24 +2587,6 @@ def answer_from_wiki(question):
     except:
         return None, None, None
 
-def generate_local_fraction_question(question, grade):
-    """Generate a readable fraction exercise without relying on LaTeX rendering or an AI API."""
-    q = re.sub(r"[^a-z0-9 ]", " ", str(question).lower())
-    if not re.search(r"\b(?:fraction|fractions)\b", q):
-        return None
-    if not re.search(r"\b(?:math|maths|mathematics|question|questions|quiz|practice|worksheet)\b", q):
-        return None
-
-    return (
-        "### Fractions challenge 🧮\n\n"
-        "Evaluate and give your answer in its simplest form:\n\n"
-        "**(5/6 + 3/4 - 2/3)**\n\n"
-        "**Answer:** 11/12\n\n"
-        "**Working:** The lowest common denominator is 12:\n\n"
-        "10/12 + 9/12 - 8/12 = 11/12."
-    )
-
-
 # MAIN PIPELINE
 # =============================================================================
 
@@ -2687,14 +2669,6 @@ def smartloop(question, grade, history, thinking_ph, stream_ph=None):
         if stream_ph:
             stream_ph.markdown(msg)
         return msg, "", None
-
-    # Local fraction questions must work even when every AI provider is unavailable.
-    if is_question_request(question):
-        local_fraction = generate_local_fraction_question(question, target_grade)
-        if local_fraction:
-            if stream_ph:
-                stream_ph.markdown(local_fraction)
-            return local_fraction, "calc", "Built-in fraction question generator"
 
     # Cache lookup happens before any model call, keeping repeat questions fast.
     update_phase(thinking_ph, "Checking shared answer memory")
