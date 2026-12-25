@@ -2088,7 +2088,7 @@ def infer_question_subject(question):
         ("Hindi", r"\b(hindi|हिंदी|हिन्दी)\b"),
         ("Biology", r"\b(biology|organism|photosynthesis|ecosystem)\b"),
         ("Physics", r"\b(physics|velocity|speed|motion|wave|circuit)\b"),
-        ("Chemistry", r"\b(chemistry|chemical|compound|element|reaction)\b"),
+        ("Chemistry", r"\b(chemistry|chemical|compound|element|reaction|molecular\s+formula|molecular\s+weight|molar\s+mass|iupac\s+name)\b"),
         ("Geography", r"\b(geography|climate|map|river|population)\b"),
         ("History", r"\b(history|historical|empire|civilization|revolution)\b"),
     ]
@@ -2742,7 +2742,7 @@ def answer_from_pubchem(question):
     """
     q = str(question or "").strip()
     patterns = [
-        (r"\b(?:molecular\s+)?formula\s+(?:of|for)\s+(.+?)\??$", "MolecularFormula"),
+        (r"\b(?:what\s+is\s+the\s+)?(?:molecular\s+)?formula\s+(?:of|for)\s+(.+?)\??$", "MolecularFormula"),
         (r"\b(?:molecular\s+weight|molar\s+mass)\s+(?:of|for)\s+(.+?)\??$", "MolecularWeight"),
         (r"\bIUPAC\s+name\s+(?:of|for)\s+(.+?)\??$", "IUPACName"),
     ]
@@ -3141,6 +3141,7 @@ def show_badge(tier, source):
         "ai":    ("src-ai",   "💡 SmartLoop AI"),
         "ddg":   ("src-ddg",  "🌐 Sourced Data"),
         "wiki":  ("src-wiki", "🌐 Sourced Data"),
+        "sourced": ("src-wiki", "🌐 Sourced Data"),
         "calc":  ("src-calc", "🧮 Calculator"),
         "local": ("src-ai",   "✨ Practice Generator"),
         "cache": ("src-ai",   "⚡ Knowledge Base"),
