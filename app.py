@@ -2914,7 +2914,7 @@ def smartloop(question, grade, history, thinking_ph, stream_ph=None):
     if cached_answer:
         if stream_ph:
             stream_ph.markdown(cached_answer)
-        return cached_answer, "cache", "Shared Learning AI memory (Cloudflare)"
+        return cached_answer, "cache", "Knowledge Base"
 
     # LOCAL-FIRST TEXTBOOK ROUTING: no intent model, judge model, or answer API
     # is called when the indexed books contain a strong, grade/subject-matched answer.
@@ -2932,7 +2932,7 @@ def smartloop(question, grade, history, thinking_ph, stream_ph=None):
                         stream_ph.markdown(local_answer)
                     source = strong_chunks[0].get("book") or strong_chunks[0].get("file")
                     page = strong_chunks[0].get("page")
-                    return local_answer, "pdf", f"{source} · page {page} · local textbook lookup"
+                    return local_answer, "pdf", f"Textbook Reference · page {page}"
 
     # Give broad subject requests a useful mini-lesson immediately.
     # This local starter is not stored in shared answer memory.
@@ -3056,19 +3056,19 @@ def smartloop(question, grade, history, thinking_ph, stream_ph=None):
 # BADGE
 # =============================================================================
 def show_badge(tier, source):
+    # Keep provider and website names internal. Show students the answer method.
     badges = {
-        "pdf":  ("src-pdf",  f"📖 {source}"),
-        "ai":   ("src-ai",   "💡 AI knowledge"),
-        "ddg":  ("src-ddg",  "🦆 DuckDuckGo"),
-        "wiki": ("src-wiki", "🌐 Wikipedia"),
-        "calc": ("src-calc", "🧮 Calculator"),
-        "local": ("src-ai", "✨ Freshly generated practice"),
-        "cache": ("src-ai", "⚡ Shared answer memory"),
+        "pdf":   ("src-pdf",  "📖 Textbook Reference"),
+        "ai":    ("src-ai",   "💡 SmartLoop AI"),
+        "ddg":   ("src-ddg",  "🌐 Sourced Data"),
+        "wiki":  ("src-wiki", "🌐 Sourced Data"),
+        "calc":  ("src-calc", "🧮 Calculator"),
+        "local": ("src-ai",   "✨ Practice Generator"),
+        "cache": ("src-ai",   "⚡ Knowledge Base"),
+        "starter": ("src-ai", "📘 SmartLoop Guide"),
     }
     if tier in badges:
         cls, label = badges[tier]
-        if tier == "pdf" and not source:
-            return
         st.markdown(
             f'<span class="source-badge {cls}">{label}</span>',
             unsafe_allow_html=True
