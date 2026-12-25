@@ -2387,25 +2387,25 @@ def generate_fraction_questions_fallback(question, grade, history):
     c1, d = fresh_pair()
     op = rng.choice(["+", "-"])
     result = Fraction(a, b) + Fraction(c1, d) if op == "+" else Fraction(a, b) - Fraction(c1, d)
-    questions.append(f"1. Work out \\({a}/{b} {op} {c1}/{d}\\) and give your answer in its simplest form.")
+    questions.append(f"1. Work out ({a}/{b} {op} {c1}/{d}) and give your answer in its simplest form.")
     answers.append(f"1. {result.numerator}/{result.denominator}")
 
     a, b = fresh_pair()
     c1, d = fresh_pair()
     result = Fraction(a, b) * Fraction(c1, d)
-    questions.append(f"2. Calculate \\({a}/{b} \\times {c1}/{d}\\). Simplify your answer.")
+    questions.append(f"2. Calculate ({a}/{b} × {c1}/{d}). Simplify your answer.")
     answers.append(f"2. {result.numerator}/{result.denominator}")
 
     a, b = fresh_pair()
     c1, d = fresh_pair()
     result = Fraction(a, b) / Fraction(c1, d)
-    questions.append(f"3. Evaluate \\({a}/{b} \\div {c1}/{d}\\).")
+    questions.append(f"3. Evaluate ({a}/{b} ÷ {c1}/{d}).")
     answers.append(f"3. {result.numerator}/{result.denominator}")
 
     den = rng.choice([6, 8, 10, 12, 15])
     num = rng.randint(1, den - 1)
     multiplier = rng.randint(2, 5)
-    questions.append(f"4. Find the missing numerator: \\(\\frac{{?}}{{{den}}} = \\frac{{{num * multiplier}}}{{{den * multiplier}}}\\).")
+    questions.append(f"4. Find the missing numerator: ?/{den} = {num * multiplier}/{den * multiplier}.")
     answers.append(f"4. {num}")
 
     total = rng.randint(24, 60)
@@ -2417,7 +2417,7 @@ def generate_fraction_questions_fallback(question, grade, history):
     remaining_items = Fraction(total) * remaining
     questions.append(
         f"5. A library has {total} books on a display shelf. "
-        f"\\({used_fraction.numerator}/{used_fraction.denominator}\\) of them are borrowed. "
+        f"{used_fraction.numerator}/{used_fraction.denominator} of them are borrowed. "
         "What fraction of the books remains, and how many books is that?"
     )
     answers.append(
@@ -2432,9 +2432,9 @@ def generate_fraction_questions_fallback(question, grade, history):
     return (
         "### Fresh fractions practice 🧩\\n\\n"
         + "\\n\\n".join(questions)
-        + "\\n\\n<details><summary>Answer key</summary>\\n\\n"
+        + "\\n\\n**Answer key**\\n\\n"
         + "\\n".join(answers)
-        + "\\n\\n</details>\\n\\n"
+        + "\\n\\n"
         "_These questions were generated with fresh values because the AI provider is temporarily unavailable._"
     )
 
