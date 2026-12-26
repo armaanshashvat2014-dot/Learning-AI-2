@@ -3141,6 +3141,7 @@ def smartloop(question, grade, history, thinking_ph, stream_ph=None):
             if strong_chunks and context_is_relevant(question, strong_chunks):
                 local_answer = extract_answer_from_text(question, strong_chunks, target_grade)
                 if local_answer and len(local_answer) >= 80:
+                    cloudflare_save_answer(question, local_answer, target_grade)
                     if stream_ph:
                         stream_ph.markdown(local_answer)
                     source = strong_chunks[0].get("book") or strong_chunks[0].get("file")
@@ -3207,6 +3208,7 @@ def smartloop(question, grade, history, thinking_ph, stream_ph=None):
             f"{broad_subject.title()} is a subject we can break into smaller ideas. "
             "I'll explain each idea clearly, with examples and a quick check."
         )
+        cloudflare_save_answer(question, msg, target_grade)
         if stream_ph:
             stream_ph.markdown(msg)
         return msg, "starter", None
@@ -3226,6 +3228,7 @@ def smartloop(question, grade, history, thinking_ph, stream_ph=None):
         for source_fn in science_sources:
             sourced_answer, sourced_tier, _ = source_fn(question)
             if sourced_answer and len(str(sourced_answer).strip()) >= 45:
+                cloudflare_save_answer(question, sourced_answer, target_grade)
                 if stream_ph:
                     stream_ph.markdown(sourced_answer)
                 return sourced_answer, sourced_tier, "Sourced Data"
@@ -3259,17 +3262,18 @@ def smartloop(question, grade, history, thinking_ph, stream_ph=None):
     if pdf_relevant and good_chunks:
         ans, tier, src = answer_from_pdf(question, intent, good_chunks, target_grade, history, stream_ph)
         if ans:
+            cloudflare_save_answer(question, ans, target_grade)
             return ans, tier, src
 
     ans, tier, src = answer_from_ai(question, intent, target_grade, history, stream_ph)
     if ans:
-        if tier == "ai" and len(str(ans).strip()) >= 40:
-            cloudflare_save_answer(question, ans, target_grade)
+        cloudflare_save_answer(question, ans, target_grade)
         return ans, tier, src
 
     update_phase(thinking_ph, "Searching independent knowledge sources")
     ans, tier, src = answer_from_knowledge_sources(question)
     if ans:
+        cloudflare_save_answer(question, ans, target_grade)
         if stream_ph:
             stream_ph.markdown(ans)
         return ans, tier, src
