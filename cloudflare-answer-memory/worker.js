@@ -3,7 +3,7 @@ const SYNONYMS = new Map([["go","orbit"],["goes","orbit"],["going","orbit"],["ar
 
 function normalizeQuestion(value) {
   return String(value || "").toLowerCase().normalize("NFKC")
-    .replace(/[^\\p{L}\\p{N}]+/gu, " ").trim().replace(/\\s+/g, " ");
+    .replace(/[^\p{L}\p{N}]+/gu, " ").trim().replace(/\s+/g, " ");
 }
 async function questionKey(question, grade) {
   const bytes = new TextEncoder().encode(normalizeQuestion(question));
@@ -82,7 +82,7 @@ export default {
     }
 
     if (url.pathname === "/save" && request.method === "POST") {
-      const supplied = (request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+      const supplied = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
       if (!env.CACHE_WRITE_TOKEN || supplied !== env.CACHE_WRITE_TOKEN) return json({ error: "Unauthorized" }, 401);
 
       let body;
