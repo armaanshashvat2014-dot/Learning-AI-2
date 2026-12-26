@@ -1110,7 +1110,8 @@ RELEVANCE_STOPWORDS = {
     "tell","me","about","simple","way","anyone","understand","please","could",
     "would","can","you","the","a","an","is","are","do","does","to","for",
     "of","in","on","with","and","or","it","this","that","my","your","from",
-    "give","make","show","help","teach","learn","know","mean"
+    "give","make","show","help","teach","learn","know","mean",
+    "work","works","working","function","functions","operate","operates"
 }
 
 def is_broad_learning_request(question):
@@ -2119,7 +2120,8 @@ STOPWORDS = {
     "about","give","please","describe","tell","example","examples",
     "find","solve","calculate","show","write","give","some","for",
     "questions","question","on","from","chapter","topic","subject",
-    "create","make","generate","write","list","provide"
+    "create","make","generate","write","list","provide",
+    "work","works","working","function","functions","operate","operates"
 }
 
 def keyword_search(q):
@@ -3020,7 +3022,12 @@ def smartloop(question, grade, history, thinking_ph, stream_ph=None):
                  if score >= max(2, top_score - 1)]
                 if len(query_terms) >= 2 and top_score >= 2 else []
             )
-            if strong_chunks:
+            # Lexical overlap cannot distinguish homonyms (for example, a
+            # drawing compass from a ship's navigation compass). Require an
+            # AI relevance check against the exact question before any textbook
+            # excerpt is allowed to answer. If no judge is available, fall
+            # through to the normal tutor instead of guessing from a PDF.
+            if strong_chunks and context_is_relevant(question, strong_chunks):
                 local_answer = extract_answer_from_text(question, strong_chunks, target_grade)
                 if local_answer and len(local_answer) >= 80:
                     if stream_ph:
