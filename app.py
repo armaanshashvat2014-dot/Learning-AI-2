@@ -3055,6 +3055,54 @@ def cloudflare_cached_answer(question, grade):
     return None
 
 
+def mentorloop_community_answer(question):
+    """Find an approved, relevant answer in MentorLoop EDU's public Q&A index."""
+    index_url = "https://armaanshashvat2014-dot.github.io/MentorLoop-EDU/data/questions-index.json"
+    try:
+        response = requests.get(index_url, timeout=5)
+        response.raise_for_status()
+        records = response.json()
+        query_terms = {
+            w for w in re.sub(r"[^a-z0-9 ]", " ", str(question).lower()).split()
+            if len(w) > 2 and w not in STOPWORDS
+        }
+        if len(query_terms) < 2 or not isinstance(records, list):
+            return None
+        best = None
+        for item in records:
+            if not isinstance(item, dict):
+                continue
+            source_text = str(item.get("title", "")) + " " + str(item.get("question", ""))
+            source_terms = {
+                w for w in re.sub(r"[^a-z0-9 ]", " ", source_text.lower()).split()
+                if len(w) > 2 and w not in STOPWORDS
+            }
+            if not source_terms:
+                continue
+            overlap = len(query_terms & source_terms)
+            score = overlap / len(query_terms)
+            # Require strong coverage of the learner's question to avoid
+            # returning an unrelated community answer based on one shared word.
+            if score < 0.60 or overlap < 2:
+                continue
+            for answer in item.get("answers", []):
+                if not isinstance(answer, dict):
+                    continue
+                text = str(answer.get("text", "")).strip()
+                if len(text) < 35 or len(text) > 3000:
+                    continue
+                candidate = (score, text, item.get("url", ""))
+                if best is None or candidate[0] > best[0]:
+                    best = candidate
+        if best:
+            answer_text = best[1]
+            source_url = str(best[2] or "https://armaanshashvat2014-dot.github.io/MentorLoop-EDU/questions.html")
+            return answer_text + "\\n\\n---\\n*Community answer from [MentorLoop EDU](" + source_url + ").*"
+    except Exception as exc:
+        print(f"MentorLoop Q&A lookup skipped: {exc}")
+    return None
+
+
 def cloudflare_save_answer(question, answer, grade):
     """Save only substantive, relevant AI answers; cache failure never breaks chat."""
     if not ANSWER_CACHE_URL or not ANSWER_CACHE_TOKEN:
@@ -3112,6 +3160,15 @@ def smartloop(question, grade, history, thinking_ph, stream_ph=None):
         if stream_ph:
             stream_ph.markdown(cached_answer)
         return cached_answer, "cache", "Knowledge Base"
+
+    # Search MentorLoop EDU's published student Q&A before calling an AI provider.
+    update_phase(thinking_ph, "Searching MentorLoop EDU community answers")
+    community_answer = mentorloop_community_answer(question)
+    if community_answer:
+        cloudflare_save_answer(question, community_answer, target_grade)
+        if stream_ph:
+            stream_ph.markdown(community_answer)
+        return community_answer, "community", "MentorLoop EDU Q&A"
 
     # LOCAL-FIRST TEXTBOOK ROUTING: no intent model, judge model, or answer API
     # is called when the indexed books contain a strong, grade/subject-matched answer.
