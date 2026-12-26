@@ -1135,8 +1135,20 @@ def answer_matches_question(question, answer):
     if not q_words:
         return True
     a_words = set(re.findall(r"[a-z0-9]+", str(answer).lower()))
-    required = 2 if len(q_words) >= 4 else 1
-    if len(q_words & a_words) >= required:
+    # Never accept an answer (or cached answer) because it repeats just
+    # one generic word such as "work". Multi-topic questions need at least
+    # two meaningful matches; allow singular/plural variants.
+    def normalize_topic_word(word):
+        if len(word) > 4 and word.endswith("ies"):
+            return word[:-3] + "y"
+        if len(word) > 3 and word.endswith("s"):
+            return word[:-1]
+        return word
+
+    q_topics = {normalize_topic_word(w) for w in q_words}
+    a_topics = {normalize_topic_word(w) for w in a_words}
+    required = 1 if len(q_topics) == 1 else 2
+    if len(q_topics & a_topics) >= required:
         return True
 
     # Broad subject requests often deserve a clarifying question, not a rejection
@@ -2087,7 +2099,7 @@ def infer_question_subject(question):
         ("English", r"\b(english|grammar|poem|poetry|prose|comprehension|literature)\b"),
         ("Hindi", r"\b(hindi|हिंदी|हिन्दी)\b"),
         ("Biology", r"\b(biology|organism|photosynthesis|ecosystem)\b"),
-        ("Physics", r"\b(physics|velocity|speed|motion|wave|circuit)\b"),
+        ("Physics", r"\b(physics|velocity|speed|motion|wave|circuit|compass(?:es)?|navigation|ship(?:s)?|magnetic\s+north|gyrocompass)\b"),
         ("Chemistry", r"\b(chemistry|chemical|compound|element|reaction|molecular\s+formula|molecular\s+weight|molar\s+mass|iupac\s+name)\b"),
         ("Geography", r"\b(geography|climate|map|river|population)\b"),
         ("History", r"\b(history|historical|empire|civilization|revolution)\b"),
@@ -2223,7 +2235,9 @@ def parallel_judge(candidates, question):
     if not candidates:
         return []
     if not ALL_OPENAI_KEYS:
-        return [c for _, c in candidates[:4]]
+        # No judge available means relevance is unknown, not approved.
+        # Fail closed so weak keyword matches cannot become textbook answers.
+        return []
     key_list = list(itertools.islice(
         itertools.cycle(ALL_OPENAI_KEYS), len(candidates)
     ))
@@ -2392,12 +2406,10 @@ def context_is_relevant(intent, chunks):
     if not chunks:
         return False
     if not ALL_OPENAI_KEYS and not ALL_GOOGLE_KEYS:
-        intent_words = set(
-            w for w in re.sub(r'[^a-z0-9 ]',' ',intent.lower()).split()
-            if w not in STOPWORDS and len(w) > 2
-        )
-        combined = " ".join(c["text"][:300] for c in chunks[:3]).lower()
-        return sum(1 for w in intent_words if w in combined) >= 2
+        # Without an AI relevance judge, do not infer relevance from
+        # generic intent words. The question-specific keyword gate already
+        # filters candidates; absent a judge, prefer the general AI answer.
+        return False
     sample = "\n---\n".join(c["text"][:400] for c in chunks[:3])
     prompt = (
         f"Student intent: {intent}\n\n"
