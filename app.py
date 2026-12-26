@@ -1216,7 +1216,7 @@ def call_llm(messages, max_tokens=900, temperature=0.3, stream_ph=None):
                     f"[{m['role'].upper()}]: {m['content']}" for m in messages
                 )
                 r   = client.models.generate_content(
-                    model="gemini-2.0-flash", contents=prompt
+                    model="gemini-2.5-flash", contents=prompt
                 )
                 txt = (r.text or "").strip()
                 if len(txt) > 15 and not is_refusal(txt):
@@ -1234,7 +1234,7 @@ def call_llm(messages, max_tokens=900, temperature=0.3, stream_ph=None):
                 client = OpenAI(api_key=next(_openai_cycle))
                 if stream_ph:
                     stream  = client.chat.completions.create(
-                        model="gpt-3.5-turbo", messages=messages,
+                        model="gpt-4o-mini", messages=messages,
                         max_tokens=max_tokens, temperature=temperature, stream=True,
                     )
                     ans = ""
@@ -1248,7 +1248,7 @@ def call_llm(messages, max_tokens=900, temperature=0.3, stream_ph=None):
                     stream_ph.empty()
                 else:
                     r   = client.chat.completions.create(
-                        model="gpt-3.5-turbo", messages=messages,
+                        model="gpt-4o-mini", messages=messages,
                         max_tokens=max_tokens, temperature=temperature,
                     )
                     ans = r.choices[0].message.content.strip()
@@ -1278,7 +1278,7 @@ def call_llm(messages, max_tokens=900, temperature=0.3, stream_ph=None):
             try:
                 client = OpenAI(api_key=next(_openai_cycle))
                 r   = client.chat.completions.create(
-                    model="gpt-3.5-turbo", messages=fallback_msgs,
+                    model="gpt-4o-mini", messages=fallback_msgs,
                     max_tokens=max_tokens, temperature=0.5,
                 )
                 ans = r.choices[0].message.content.strip()
@@ -2224,7 +2224,7 @@ def judge_single(args):
     try:
         client = OpenAI(api_key=key)
         r = client.chat.completions.create(
-            model="gpt-3.5-turbo",
+            model="gpt-4o-mini",
             messages=[{"role":"user","content":prompt}],
             max_tokens=3, temperature=0
         )
