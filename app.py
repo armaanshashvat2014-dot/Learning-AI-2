@@ -2911,6 +2911,117 @@ def answer_from_wiki(question):
     except:
         return None, None, None
 
+# =============================================================================
+# API-INDEPENDENT KNOWLEDGE RETRIEVAL
+# =============================================================================
+def answer_from_wikidata(question):
+    """Retrieve a concise, structured entity description from Wikidata."""
+    try:
+        q = re.sub(r"\b(what is|what are|who is|define|explain|tell me about)\b", "", question, flags=re.I).strip(" ?.")
+        if not q or len(q) > 140:
+            return None
+        response = requests.get(
+            "https://www.wikidata.org/w/api.php",
+            params={"action":"wbsearchentities","search":q,"language":"en","format":"json","limit":5},
+            headers={"User-Agent":"SmartLoopLearningApp/1.0 (educational reference)"},
+            timeout=7
+        )
+        response.raise_for_status()
+        items = response.json().get("search", [])
+        qwords = {w for w in re.findall(r"[a-z0-9]+", q.lower()) if len(w)>2 and w not in RELEVANCE_STOPWORDS}
+        for item in items:
+            label = item.get("label","")
+            desc = item.get("description","")
+            combined = f"{label} {desc}"
+            if desc and qwords and any(w in combined.lower() for w in qwords):
+                url = "https://www.wikidata.org/wiki/" + item.get("id","")
+                return (f"**{label}:** {desc}\n\n[Wikidata reference]({url})", "Wikidata")
+    except Exception as exc:
+        print(f"Wikidata lookup skipped: {exc}")
+    return None
+
+
+def answer_from_stackexchange(question):
+    """Use public Stack Exchange question excerpts for technical/academic queries."""
+    try:
+        response = requests.get(
+            "https://api.stackexchange.com/2.3/search/advanced",
+            params={"order":"desc","sort":"relevance","q":question[:180],
+                    "site":"physics","pagesize":5,"filter":"withbody"},
+            headers={"User-Agent":"SmartLoopLearningApp/1.0"},
+            timeout=8
+        )
+        response.raise_for_status()
+        items = response.json().get("items", [])
+        qwords = {w for w in re.findall(r"[a-z0-9]+", question.lower()) if len(w)>3 and w not in RELEVANCE_STOPWORDS}
+        ranked = []
+        for item in items:
+            title = BeautifulSoup(item.get("title",""), "html.parser").get_text(" ", strip=True)
+            excerpt = BeautifulSoup(item.get("body",""), "html.parser").get_text(" ", strip=True)
+            haystack = (title + " " + excerpt).lower()
+            overlap = len(qwords & set(re.findall(r"[a-z0-9]+", haystack)))
+            if overlap >= 2 and excerpt:
+                ranked.append((overlap, item, title, excerpt))
+        ranked.sort(key=lambda x:(x[0], x[1].get("score",0)), reverse=True)
+        if ranked:
+            _, item, title, excerpt = ranked[0]
+            excerpt = re.sub(r"\s+", " ", excerpt)[:850]
+            link = item.get("link","https://stackexchange.com")
+            return (f"**Related expert discussion: {title}**\n\n{excerpt}\n\n[Read the discussion]({link})", "Stack Exchange")
+    except Exception as exc:
+        print(f"Stack Exchange lookup skipped: {exc}")
+    return None
+
+
+def answer_from_openalex(question):
+    """Find open scholarly/educational works and reconstruct available abstracts."""
+    try:
+        response = requests.get(
+            "https://api.openalex.org/works",
+            params={"search":question[:180],"per-page":5,"select":"id,doi,title,publication_year,authorships,abstract_inverted_index"},
+            headers={"User-Agent":"SmartLoopLearningApp/1.0 (mailto:smartloop@example.org)"},
+            timeout=8
+        )
+        response.raise_for_status()
+        qwords = {w for w in re.findall(r"[a-z0-9]+", question.lower()) if len(w)>3 and w not in RELEVANCE_STOPWORDS}
+        for work in response.json().get("results", []):
+            title = work.get("title") or ""
+            index = work.get("abstract_inverted_index") or {}
+            if not index:
+                continue
+            words = [""] * (max((max(pos) for pos in index.values() if pos), default=-1) + 1)
+            for word, positions in index.items():
+                for pos in positions:
+                    if pos < len(words):
+                        words[pos] = word
+            abstract = re.sub(r"\s+", " ", " ".join(words)).strip()
+            overlap = len(qwords & set(re.findall(r"[a-z0-9]+", (title+" "+abstract).lower())))
+            if overlap >= 2 and len(abstract) > 100:
+                abstract = abstract[:1100]
+                url = work.get("doi") or work.get("id")
+                year = work.get("publication_year")
+                return (f"**Research reference: {title}**" + (f" ({year})" if year else "") +
+                        f"\n\n{abstract}\n\n[Open the research record]({url})", "OpenAlex")
+    except Exception as exc:
+        print(f"OpenAlex lookup skipped: {exc}")
+    return None
+
+
+def answer_from_knowledge_sources(question):
+    """Try independent public knowledge indexes when every language model is down."""
+    sources = (answer_from_wikidata, answer_from_stackexchange, answer_from_openalex)
+    for source_fn in sources:
+        result = source_fn(question)
+        if result and answer_matches_question(question, result[0]):
+            return result[0], "sourced", result[1]
+    # Existing encyclopedia/search fallbacks remain available after specialist indexes.
+    for source_fn in (answer_from_duckduckgo, answer_from_wiki):
+        answer, tier, _ = source_fn(question)
+        if answer and answer_matches_question(question, answer):
+            return answer, "sourced", ("DuckDuckGo" if tier == "ddg" else "Wikipedia")
+    return None, None, None
+
+
 # MAIN PIPELINE
 # =============================================================================
 
@@ -3156,13 +3267,12 @@ def smartloop(question, grade, history, thinking_ph, stream_ph=None):
             cloudflare_save_answer(question, ans, target_grade)
         return ans, tier, src
 
-    update_phase(thinking_ph, "Searching web")
-    for fn in [answer_from_duckduckgo, answer_from_wiki]:
-        ans, tier, src = fn(question)
-        if ans:
-            if stream_ph:
-                stream_ph.markdown(ans)
-            return ans, tier, src
+    update_phase(thinking_ph, "Searching independent knowledge sources")
+    ans, tier, src = answer_from_knowledge_sources(question)
+    if ans:
+        if stream_ph:
+            stream_ph.markdown(ans)
+        return ans, tier, src
 
     # This is a UI-only fallback. Never pass it to the shared answer cache.
     msg = (
