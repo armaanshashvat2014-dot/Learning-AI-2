@@ -2134,9 +2134,16 @@ def keyword_search(q):
             compatible_subjects.update({"Biology", "Physics", "Chemistry"})
         if asked_subject and book_subject not in compatible_subjects:
             continue
-        score = len(q_words & chunk["words"])
-        if score >= 1:
-            # Prefer the exact grade and a known subject match.
+        # Require genuine topic overlap, not one generic word such as
+        # "work", "water", or "number" appearing in an unrelated chapter.
+        # For multi-term questions, at least two distinct query terms must
+        # occur in the excerpt before grade/subject bonuses are applied.
+        overlap = len(q_words & chunk["words"])
+        minimum_overlap = 2 if len(q_words) >= 2 else 1
+        if overlap >= minimum_overlap:
+            score = overlap
+            # Prefer the exact grade and a known subject match only after
+            # the excerpt has passed the content-overlap gate.
             if book_grade == asked_grade:
                 score += 1
             if asked_subject and book_subject == asked_subject:
@@ -2194,8 +2201,11 @@ def judge_single(args):
     chunk, question, key = args
     prompt = (
         f"Question: {question}\n\nExcerpt:\n{chunk['text'][:500]}\n\n"
-        f"Does this excerpt contain teaching content (definitions, explanations) "
-        f"relevant to the question? Reply ONLY: YES or NO"
+        f"Can a student answer the specific question using information explicitly "
+        f"present in this excerpt? The topic must match directly. A shared generic "
+        f"word (for example 'work', 'water', or 'number') is NOT relevance. "
+        f"If the excerpt is from another subject or chapter, answer NO. "
+        f"Reply ONLY: YES or NO"
     )
     try:
         client = OpenAI(api_key=key)
@@ -2392,8 +2402,10 @@ def context_is_relevant(intent, chunks):
     prompt = (
         f"Student intent: {intent}\n\n"
         f"Textbook excerpts:\n{sample}\n\n"
-        "Do these excerpts contain actual teaching content — definitions, "
-        "explanations, or worked examples — that directly teaches this topic?\n"
+        "Could a student answer the exact student question using facts "
+        "explicitly contained in these excerpts? Check the actual topic, not just "
+        "shared vocabulary. A generic shared word is insufficient. If the excerpts "
+        "are from an unrelated subject or chapter, answer NO.\n"
         "Answer ONLY: YES or NO"
     )
     result = call_llm_short(prompt, max_tokens=3)
