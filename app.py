@@ -2947,7 +2947,7 @@ def answer_from_stackexchange(question):
         response = requests.get(
             "https://api.stackexchange.com/2.3/search/advanced",
             params={"order":"desc","sort":"relevance","q":question[:180],
-                    "site":"physics","pagesize":5,"filter":"withbody"},
+                    "site":({"Biology":"biology","Chemistry":"chemistry","Mathematics":"math","Maths":"math","Physics":"physics"}.get(infer_question_subject(question), "physics")),"pagesize":5,"filter":"withbody"},
             headers={"User-Agent":"SmartLoopLearningApp/1.0"},
             timeout=8
         )
