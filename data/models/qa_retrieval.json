@@ -1,0 +1,84 @@
+{
+  "format": "smartloop-tfidf-qa-v1",
+  "documents": [
+    {
+      "prompt": "What is photosynthesis?",
+      "ideal_answer": "Photosynthesis is the process by which green plants use light energy to make glucose from carbon dioxide and water. Oxygen is released as a by-product.",
+      "source": "Original Grade 8 science example"
+    },
+    {
+      "prompt": "Why is photosynthesis important for plants?",
+      "ideal_answer": "Photosynthesis allows plants to make glucose, which they use in respiration and to build other substances needed for growth.",
+      "source": "Original Grade 8 science example"
+    },
+    {
+      "prompt": "What is evaporation?",
+      "ideal_answer": "Evaporation is the change of a liquid into a gas at the surface of the liquid. It can happen below the boiling point.",
+      "source": "Original Grade 8 science example"
+    },
+    {
+      "prompt": "What is condensation?",
+      "ideal_answer": "Condensation is the change of a gas or vapour into a liquid. It happens when the particles lose energy and move closer together.",
+      "source": "Original Grade 8 science example"
+    },
+    {
+      "prompt": "What is a force?",
+      "ideal_answer": "A force is a push or pull. A force can change an object's speed, direction of motion, or shape.",
+      "source": "Original Grade 8 science example"
+    },
+    {
+      "prompt": "What is the function of the nucleus in a cell?",
+      "ideal_answer": "The nucleus contains genetic material and controls the activities of the cell.",
+      "source": "Original Grade 8 biology example"
+    },
+    {
+      "prompt": "What is a habitat?",
+      "ideal_answer": "A habitat is the place where an organism lives. It provides the conditions and resources the organism needs.",
+      "source": "Original Grade 8 biology example"
+    },
+    {
+      "prompt": "What is an element in chemistry?",
+      "ideal_answer": "An element is a substance made of only one type of atom. It cannot be broken down into simpler substances by chemical methods.",
+      "source": "Original Grade 8 chemistry example"
+    },
+    {
+      "prompt": "What is a mixture?",
+      "ideal_answer": "A mixture contains two or more substances that are together but are not chemically bonded. The substances can often be separated by physical methods.",
+      "source": "Original Grade 8 chemistry example"
+    },
+    {
+      "prompt": "What is the difference between mass and weight?",
+      "ideal_answer": "Mass is the amount of matter in an object and is measured in kilograms. Weight is the gravitational force acting on an object and is measured in newtons.",
+      "source": "Original Grade 8 physics example"
+    }
+  ],
+  "idf": {
+    "photosynthesis": 2.299283,
+    "important": 2.704748,
+    "plants": 2.704748,
+    "photosynthesis_important": 2.704748,
+    "important_plants": 2.704748,
+    "evaporation": 2.704748,
+    "condensation": 2.704748,
+    "force": 2.704748,
+    "function": 2.704748,
+    "nucleus": 2.704748,
+    "cell": 2.704748,
+    "function_nucleus": 2.704748,
+    "nucleus_cell": 2.704748,
+    "habitat": 2.704748,
+    "element": 2.704748,
+    "chemistry": 2.704748,
+    "element_chemistry": 2.704748,
+    "mixture": 2.704748,
+    "difference": 2.704748,
+    "between": 2.704748,
+    "mass": 2.704748,
+    "weight": 2.704748,
+    "difference_between": 2.704748,
+    "between_mass": 2.704748,
+    "mass_weight": 2.704748
+  },
+  "training_examples": 10,
+  "notice": "Retrieval model: returns reviewed answers; it does not generate new facts."
+}
