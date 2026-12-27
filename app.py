@@ -15,6 +15,7 @@ from openai import OpenAI
 from google import genai
 from PIL import Image
 from streamlit_js_eval import streamlit_js_eval
+from local_ai import answer_from_chunks
 
 warnings.filterwarnings("ignore")
 logging.getLogger("pymupdf").setLevel(logging.ERROR)
@@ -1080,9 +1081,7 @@ ALL_OPENAI_KEYS = _collect_keys("OPENAI_API_KEY")
 ALL_GOOGLE_KEYS = _collect_keys("GOOGLE_API_KEY")
 MY_API_KEY      = st.secrets.get("MY_API_KEY")
 
-if not ALL_OPENAI_KEYS and not ALL_GOOGLE_KEYS and not MY_API_KEY:
-    st.error("No API keys found.")
-    st.stop()
+# API providers are optional. The app remains usable in grounded offline mode.
 
 _openai_cycle = itertools.cycle(ALL_OPENAI_KEYS) if ALL_OPENAI_KEYS else None
 _google_cycle = itertools.cycle(ALL_GOOGLE_KEYS) if ALL_GOOGLE_KEYS else None
@@ -1289,6 +1288,18 @@ def call_llm(messages, max_tokens=900, temperature=0.3, stream_ph=None):
             except Exception as e:
                 print(f"Fallback error: {e}")
                 time.sleep(0.3)
+    # Grounded offline fallback: answer only when indexed textbook evidence matches.
+    try:
+        offline_answer = answer_from_chunks(
+            next((m.get("content", "") for m in reversed(messages) if m.get("role") == "user"), ""),
+            globals().get("PDF_CHUNKS", [])
+        )
+        if offline_answer:
+            if stream_ph:
+                stream_ph.markdown(offline_answer)
+            return offline_answer
+    except Exception as e:
+        logging.warning("Offline answer fallback unavailable: %s", e)
     return None
 
 
@@ -3612,6 +3623,10 @@ with st.sidebar:
     st.divider()
     st.success(f"📚 {len(PDF_CHUNKS)} pages loaded")
     st.info(f"🔑 OpenAI: {len(ALL_OPENAI_KEYS)} | Google: {len(ALL_GOOGLE_KEYS)}")
+    if not ALL_OPENAI_KEYS and not ALL_GOOGLE_KEYS and not MY_API_KEY:
+        st.caption("🟢 Offline mode · textbook-grounded answers and local practice tools are available.")
+    else:
+        st.caption("🧠 AI providers enabled · offline textbook fallback stays available.")
 
     st.download_button(
         "💾 Download all chats (backup)",
