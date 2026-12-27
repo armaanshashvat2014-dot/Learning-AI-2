@@ -15,7 +15,7 @@ from openai import OpenAI
 from google import genai
 from PIL import Image
 from streamlit_js_eval import streamlit_js_eval
-from local_ai import answer_from_chunks
+from local_ai import answer_from_chunks, answer_from_qa_model
 
 warnings.filterwarnings("ignore")
 logging.getLogger("pymupdf").setLevel(logging.ERROR)
@@ -1288,6 +1288,18 @@ def call_llm(messages, max_tokens=900, temperature=0.3, stream_ph=None):
             except Exception as e:
                 print(f"Fallback error: {e}")
                 time.sleep(0.3)
+    # Reviewed local QA model: retrieve a curated answer only on a clear match.
+    try:
+        trained_answer = answer_from_qa_model(
+            next((m.get("content", "") for m in reversed(messages) if m.get("role") == "user"), "")
+        )
+        if trained_answer:
+            if stream_ph:
+                stream_ph.markdown(trained_answer)
+            return trained_answer
+    except Exception as e:
+        logging.warning("Reviewed local QA model unavailable: %s", e)
+
     # Grounded offline fallback: answer only when indexed textbook evidence matches.
     try:
         offline_answer = answer_from_chunks(
