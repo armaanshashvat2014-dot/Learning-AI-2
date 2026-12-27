@@ -3348,8 +3348,10 @@ def smartloop(question, grade, history, thinking_ph, stream_ph=None):
 
     # This is a UI-only fallback. Never pass it to the shared answer cache.
     msg = (
-        "I'm having trouble reaching an answer provider right now. "
-        "Your question is fine — please try again in a moment."
+        "I couldn't produce a reliable answer this time. The AI providers may be "
+        "unavailable, and the indexed textbook did not contain enough verified "
+        "evidence for this question. You can try again later or add the relevant "
+        "chapter/PDF so SmartLoop has material to work from. I won't make up an answer."
     )
     if stream_ph:
         stream_ph.markdown(msg)
