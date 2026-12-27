@@ -53,3 +53,34 @@ Have a qualified reviewer check correctness, age appropriateness, citations, and
 5. Systems: keep the app API-optional and preserve existing API-backed capabilities as optional providers.
 
 A large model cannot realistically be trained in this Streamlit app's runtime. A capable local conversational model requires a separately provisioned model and inference environment.
+
+
+## Train the reviewed-answer retrieval model
+
+This is the practical local model path. It uses only Python's standard library
+and retrieves a previously reviewed answer; it does not compose new answers.
+
+1. Copy `data/qa_examples.example.jsonl` to `data/qa_examples.jsonl`.
+2. Add at least 10 reviewed examples. Each JSONL line must contain
+   `prompt` and `ideal_answer`; `source` is optional. Use original, permitted
+   educational content and do not put private student data in the dataset.
+3. Train with a deterministic held-out split:
+
+   ```bash
+   python train_qa.py --input data/qa_examples.jsonl
+   ```
+
+4. Evaluate on the same held-out split:
+
+   ```bash
+   python evaluate_qa.py --input data/qa_examples.jsonl
+   ```
+
+5. Review coverage, exact-match results, false matches, and abstentions manually.
+   Adjust the retrieval threshold only after checking mistakes. The model is
+   written to `data/models/qa_retrieval.json`; commit that artifact to the app
+   repository if you want Streamlit Cloud to load it. Do not commit private data.
+
+The app checks for this optional model after API providers fail and before its
+textbook extractive fallback. If the model file is absent, existing behaviour
+continues unchanged.
