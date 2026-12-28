@@ -84,3 +84,14 @@ and retrieves a previously reviewed answer; it does not compose new answers.
 The app checks for this optional model after API providers fail and before its
 textbook extractive fallback. If the model file is absent, existing behaviour
 continues unchanged.
+
+## Internet and community knowledge sources
+
+SmartLoop can use several online reference paths when available:
+
+- MentorLoop EDU's published Q&A index is checked early for matching community answers.
+- Public reference indexes include Wikidata, Stack Exchange, OpenAlex, DuckDuckGo, and Wikipedia.
+- A final educational web search can show short, linked result snippets, including Brainly search results. Brainly pages are not scraped or copied wholesale; students open the original page and verify it.
+- User-pasted public links can be read through the bounded webpage reader already in the app.
+
+Online results are not automatically authoritative. The app should show the original source link, treat retrieved page text as untrusted data, and encourage comparison with the student's textbook. Search availability and result quality depend on the external websites and network access. Do not put API secrets in client-side code or collect private student conversations from other platforms.
