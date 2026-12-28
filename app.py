@@ -16,6 +16,7 @@ from google import genai
 from PIL import Image
 from streamlit_js_eval import streamlit_js_eval
 from local_ai import answer_from_chunks, answer_from_qa_model
+from local_llm import answer_from_local_llm
 
 warnings.filterwarnings("ignore")
 logging.getLogger("pymupdf").setLevel(logging.ERROR)
@@ -3438,6 +3439,22 @@ def smartloop(question, grade, history, thinking_ph, stream_ph=None):
         if ans:
             cloudflare_save_answer(question, ans, target_grade)
             return ans, tier, src
+
+    # Optional CPU-only local generative model. It is enabled only when a
+    # user has installed llama-cpp-python and configured a local GGUF path.
+    # It is deliberately grounded in retrieved textbook evidence; without
+    # sufficient evidence it abstains and the existing provider/source routes continue.
+    update_phase(thinking_ph, "Checking optional local AI")
+    try:
+        local_answer, local_source = answer_from_local_llm(
+            question, target_grade, good_chunks
+        )
+        if local_answer:
+            if stream_ph:
+                stream_ph.markdown(local_answer)
+            return local_answer, "local", local_source
+    except Exception as exc:
+        logging.warning("Optional local model unavailable: %s", exc)
 
     ans, tier, src = answer_from_ai(question, intent, target_grade, history, stream_ph)
     if ans:
