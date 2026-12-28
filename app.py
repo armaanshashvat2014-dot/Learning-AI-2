@@ -531,6 +531,24 @@ hr {{ border-color: var(--line) !important; }}
     min-height: 44px !important;
     border-radius: 12px !important;
 }}
+/* Keep personalization and chat-renaming fields readable in the light sidebar. */
+[data-testid="stSidebar"] [data-testid="stTextInput"] input,
+[data-testid="stSidebar"] .stTextInput input,
+[data-testid="stSidebar"] input[type="text"],
+[data-testid="stSidebar"] [data-baseweb="input"] input {{
+    background: #ffffff !important;
+    background-color: #ffffff !important;
+    color: #202124 !important;
+    -webkit-text-fill-color: #202124 !important;
+    caret-color: #202124 !important;
+    border: 1px solid #c9ccd4 !important;
+}}
+[data-testid="stSidebar"] [data-testid="stTextInput"] input::placeholder,
+[data-testid="stSidebar"] .stTextInput input::placeholder {{
+    color: #6b7280 !important;
+    -webkit-text-fill-color: #6b7280 !important;
+    opacity: 1 !important;
+}}
 .section-label {{
     font-size: .68rem !important;
     letter-spacing: .12em !important;
