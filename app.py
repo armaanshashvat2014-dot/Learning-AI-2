@@ -3828,18 +3828,19 @@ with st.sidebar:
     st.markdown("<div class='section-label'>💬 Chats</div>", unsafe_allow_html=True)
     for chat_name in list(reversed(list(st.session_state.chats.keys()))):
         is_active = (chat_name == st.session_state.current_chat)
-        col1, col2, col3 = st.columns([0.70, 0.15, 0.15], vertical_alignment="center")
-        if col1.button(
-            f"{'🟢' if is_active else '💬'} {chat_name[:26]}",
+        if st.button(
+            f"{'🟢' if is_active else '💬'} {chat_name[:40]}",
             key=f"ch_{chat_name}", use_container_width=True
         ):
             st.session_state.current_chat = chat_name
             save_chats_to_browser("switch_chat")
             st.rerun()
-        if col2.button("✏️", key=f"rn_{chat_name}", help="Rename chat", use_container_width=True):
+
+        action_rename, action_delete = st.columns(2)
+        if action_rename.button("✏️ Rename", key=f"rn_{chat_name}", use_container_width=True):
             st.session_state.rename_chat_target = chat_name
             st.rerun()
-        if col3.button("🗑", key=f"dl_{chat_name}", help="Delete chat", use_container_width=True):
+        if action_delete.button("🗑 Delete", key=f"dl_{chat_name}", use_container_width=True):
             if len(st.session_state.chats) > 1:
                 del st.session_state.chats[chat_name]
                 if st.session_state.current_chat == chat_name:
