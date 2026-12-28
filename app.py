@@ -3030,6 +3030,100 @@ def answer_from_openalex(question):
     return None
 
 
+def answer_from_education_web(question):
+    """Search public educational pages and return short, linked search snippets.
+
+    This deliberately does not scrape or reproduce full Brainly answers. Search
+    snippets are brief discovery leads; students can open the original page.
+    """
+    query = re.sub(r"\\s+", " ", str(question or "")).strip()
+    if len(query) < 8 or len(query) > 240:
+        return None, None, None
+
+    search_queries = [
+        query + " school explanation",
+        "site:brainly.in " + query,
+    ]
+    headers = {
+        "User-Agent": "SmartLoopLearningApp/1.1 (educational search; contact via project repository)",
+        "Accept": "text/html",
+    }
+    query_terms = {
+        word for word in re.findall(r"[a-z0-9]+", query.lower())
+        if len(word) > 2 and word not in RELEVANCE_STOPWORDS
+    }
+    results = []
+    seen_urls = set()
+    try:
+        for search_query in search_queries:
+            response = requests.get(
+                "https://html.duckduckgo.com/html/",
+                params={"q": search_query},
+                headers=headers,
+                timeout=8,
+            )
+            response.raise_for_status()
+            soup = BeautifulSoup(response.text, "html.parser")
+            for card in soup.select(".result")[:8]:
+                link_node = card.select_one(".result__a")
+                snippet_node = card.select_one(".result__snippet")
+                if not link_node or not snippet_node:
+                    continue
+                title = link_node.get_text(" ", strip=True)
+                snippet = snippet_node.get_text(" ", strip=True)
+                href = str(link_node.get("href") or "").strip()
+                if not title or not snippet or not href:
+                    continue
+                # DDG may wrap links in a redirect URL. Extract the destination
+                # only when it is an ordinary public HTTP(S) URL.
+                parsed = urlsplit(href)
+                if "duckduckgo.com" in (parsed.hostname or ""):
+                    from urllib.parse import parse_qs
+                    href = (parse_qs(parsed.query).get("uddg") or [""])[0]
+                valid, _ = _validate_public_web_url(href)
+                if not valid or href in seen_urls:
+                    continue
+                seen_urls.add(href)
+                domain = (urlsplit(href).hostname or "").lower()
+                if any(term in domain for term in ("brainly.",)):
+                    source_name = "Brainly"
+                elif "mentorloop" in domain:
+                    source_name = "MentorLoop EDU"
+                else:
+                    source_name = domain.removeprefix("www.")
+                combined = title + " " + snippet
+                overlap = len(query_terms & set(re.findall(r"[a-z0-9]+", combined.lower())))
+                coverage = overlap / max(1, len(query_terms))
+                if overlap >= 2 and coverage >= 0.35 and len(snippet) >= 35:
+                    results.append((coverage, overlap, title, snippet[:420], href, source_name))
+            if len(results) >= 6:
+                break
+    except Exception as exc:
+        print(f"Educational web search skipped: {type(exc).__name__}: {exc}")
+
+    results.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    selected = results[:3]
+    if not selected:
+        return None, None, None
+
+    sections = []
+    source_names = []
+    for _, _, title, snippet, href, source_name in selected:
+        sections.append(
+            f"**{title}**\\n\\n{snippet}\\n\\n[Open source]({href})"
+        )
+        if source_name not in source_names:
+            source_names.append(source_name)
+    answer = (
+        "### 🌐 Educational web results\\n\\n"
+        "I found these relevant public learning resources. These are short search "
+        "snippets, not independently verified complete answers—open the sources "
+        "and compare them with your textbook.\\n\\n"
+        + "\\n\\n---\\n\\n".join(sections)
+    )
+    return answer, "sourced", " · ".join(source_names)
+
+
 def answer_from_knowledge_sources(question):
     """Try independent public knowledge indexes when every language model is down."""
     sources = (answer_from_wikidata, answer_from_stackexchange, answer_from_openalex)
