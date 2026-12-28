@@ -4078,105 +4078,132 @@ q = suggested_q or typed_q
 
 if q:
     messages = st.session_state.chats[st.session_state.current_chat]
-    document_context, visual_bytes, file_notes = read_uploaded_material(
-        uploaded_files if not suggested_q else []
-    )
-    web_context, web_notes, opened_urls = read_links_from_prompt(q)
-    if web_context:
-        document_context = (document_context + "\n\n" + web_context).strip()
-    for note in file_notes:
-        st.caption("📄 " + note)
-    for note in web_notes:
-        st.caption("🔗 " + note)
-    visual_mime = "image/jpeg" if visual_bytes else None
-    image_preview = make_local_image_preview(visual_bytes) if visual_bytes else None
-    user_message = {"role": "user", "content": q}
-    if uploaded_files:
-        user_message["attachments"] = [f.name for f in uploaded_files]
-    if image_preview:
-        user_message["image_preview"] = image_preview
-    messages.append(user_message)
-    save_chats_to_browser("save_user_message")
-    with st.chat_message("user"):
-        st.markdown(q)
+    thinking_ph = None
+    try:
+        messages = st.session_state.chats[st.session_state.current_chat]
+        document_context, visual_bytes, file_notes = read_uploaded_material(
+            uploaded_files if not suggested_q else []
+        )
+        web_context, web_notes, opened_urls = read_links_from_prompt(q)
+        if web_context:
+            document_context = (document_context + "\n\n" + web_context).strip()
+        for note in file_notes:
+            st.caption("📄 " + note)
+        for note in web_notes:
+            st.caption("🔗 " + note)
+        visual_mime = "image/jpeg" if visual_bytes else None
+        image_preview = make_local_image_preview(visual_bytes) if visual_bytes else None
+        user_message = {"role": "user", "content": q}
         if uploaded_files:
-            st.caption("📎 " + " · ".join(f.name for f in uploaded_files))
-        if visual_bytes:
-            st.image(visual_bytes, caption="Visual pages / sampled video frames sent for analysis", use_container_width=True)
-    with st.chat_message("assistant"):
-        thinking_ph = st.empty()
-        stream_ph   = st.empty()
-        question_with_files = q
-        if document_context:
-            question_with_files += (
-                "\n\nREFERENCE MATERIAL EXTRACTED FROM ATTACHED FILES AND OPENED WEB LINKS "
-                "(use this material as evidence; cite page/slide/sheet labels or source URLs when present):\n"
-                + document_context
-            )
-        if visual_bytes:
-            thinking_ph.markdown("🔎 Inspecting the attached visuals and matching them to your question…")
-            ans, vision_source = call_vision_llm(
-                question_with_files, visual_bytes, visual_mime,
-                st.session_state.grade, messages[:-1], stream_ph
-            )
-            tier, source = "vision", "File and visual analysis"
-            if not ans:
-                st.error("Visual analysis failed. Provider diagnostics: " + str(vision_source))
-                ans = "The files were recieved, but a glitch occured, causing the disruption. Please try again"
-        elif document_context:
-            thinking_ph.markdown("📚 Reading your document and preparing an answer…")
-            lesson_prompt = question_with_files
-            if st.session_state.lesson_mode:
-                lesson_prompt += (
-                    "\\n\\nTEACH THIS AS AN INTERACTIVE MINI-LESSON. Include a curiosity hook, "
-                    "learning objectives, clear sections, an example, sample data where useful, "
-                    "a Try it activity, checkpoint questions, and a recap. Keep it appropriate for the selected grade."
+            user_message["attachments"] = [f.name for f in uploaded_files]
+        if image_preview:
+            user_message["image_preview"] = image_preview
+        messages.append(user_message)
+        save_chats_to_browser("save_user_message")
+        with st.chat_message("user"):
+            st.markdown(q)
+            if uploaded_files:
+                st.caption("📎 " + " · ".join(f.name for f in uploaded_files))
+            if visual_bytes:
+                st.image(visual_bytes, caption="Visual pages / sampled video frames sent for analysis", use_container_width=True)
+        with st.chat_message("assistant"):
+            thinking_ph = st.empty()
+            stream_ph   = st.empty()
+            question_with_files = q
+            if document_context:
+                question_with_files += (
+                    "\n\nREFERENCE MATERIAL EXTRACTED FROM ATTACHED FILES AND OPENED WEB LINKS "
+                    "(use this material as evidence; cite page/slide/sheet labels or source URLs when present):\n"
+                    + document_context
                 )
-            ans, tier, source = run_smartloop_safely(
-                lesson_prompt, st.session_state.grade, messages[:-1],
-                thinking_ph, stream_ph
-            )
-            if web_context and uploaded_files:
-                source = "Uploaded files + opened web links · " + str(source or "document")
-            elif web_context:
-                source = "Opened webpage · " + str(source or "AI knowledge")
+            if visual_bytes:
+                thinking_ph.markdown("🔎 Inspecting the attached visuals and matching them to your question…")
+                ans, vision_source = call_vision_llm(
+                    question_with_files, visual_bytes, visual_mime,
+                    st.session_state.grade, messages[:-1], stream_ph
+                )
+                tier, source = "vision", "File and visual analysis"
+                if not ans:
+                    st.error("Visual analysis failed. Provider diagnostics: " + str(vision_source))
+                    ans = "The files were recieved, but a glitch occured, causing the disruption. Please try again"
+            elif document_context:
+                thinking_ph.markdown("📚 Reading your document and preparing an answer…")
+                lesson_prompt = question_with_files
+                if st.session_state.lesson_mode:
+                    lesson_prompt += (
+                        "\\n\\nTEACH THIS AS AN INTERACTIVE MINI-LESSON. Include a curiosity hook, "
+                        "learning objectives, clear sections, an example, sample data where useful, "
+                        "a Try it activity, checkpoint questions, and a recap. Keep it appropriate for the selected grade."
+                    )
+                ans, tier, source = run_smartloop_safely(
+                    lesson_prompt, st.session_state.grade, messages[:-1],
+                    thinking_ph, stream_ph
+                )
+                if web_context and uploaded_files:
+                    source = "Uploaded files + opened web links · " + str(source or "document")
+                elif web_context:
+                    source = "Opened webpage · " + str(source or "AI knowledge")
+                else:
+                    source = "Uploaded file · " + str(source or "document")
             else:
-                source = "Uploaded file · " + str(source or "document")
-        else:
-            lesson_prompt = q
-            if st.session_state.lesson_mode:
-                lesson_prompt = (
-                    q + "\\n\\nTEACH THIS AS AN INTERACTIVE MINI-LESSON. "
-                    "Use: (1) a curiosity hook, (2) 3-5 clear learning objectives, "
-                    "(3) short teachable sections with analogies, (4) a worked real-world example, "
-                    "(5) a compact table of meaningful sample data with units and interpretation, "
-                    "(6) a simple labelled text diagram where useful, "
-                    "(7) a 'Try it' activity the student can actively complete, "
-                    "(8) three checkpoint questions with answers hidden until the student asks, "
-                    "and (9) a recap. Keep the level appropriate for the selected grade. "
-                    "Never invent experimental measurements: label illustrative data as sample data."
+                lesson_prompt = q
+                if st.session_state.lesson_mode:
+                    lesson_prompt = (
+                        q + "\\n\\nTEACH THIS AS AN INTERACTIVE MINI-LESSON. "
+                        "Use: (1) a curiosity hook, (2) 3-5 clear learning objectives, "
+                        "(3) short teachable sections with analogies, (4) a worked real-world example, "
+                        "(5) a compact table of meaningful sample data with units and interpretation, "
+                        "(6) a simple labelled text diagram where useful, "
+                        "(7) a 'Try it' activity the student can actively complete, "
+                        "(8) three checkpoint questions with answers hidden until the student asks, "
+                        "and (9) a recap. Keep the level appropriate for the selected grade. "
+                        "Never invent experimental measurements: label illustrative data as sample data."
+                    )
+                ans, tier, source = run_smartloop_safely(
+                    lesson_prompt, st.session_state.grade, messages[:-1],
+                    thinking_ph, stream_ph
                 )
-            ans, tier, source = run_smartloop_safely(
-                lesson_prompt, st.session_state.grade, messages[:-1],
-                thinking_ph, stream_ph
-            )
-        thinking_ph.empty()
-        if not ans:
-            ans = "Sorry, something went wrong. Please try again."
-        stream_ph.markdown(ans)
-        if tier == "vision":
-            st.caption("🧠 Multimodal file analysis · " + str(source or "vision model"))
-        else:
-            show_badge(tier, source)
-        visual = visualization_kind(q)
-        message_id = hashlib.sha256(
-            f"{st.session_state.current_chat}:{time.time_ns()}:{q}".encode("utf-8")
-        ).hexdigest()[:16]
-        if visual:
-            render_interactive_lab(visual, message_id)
-        render_answer_downloads(ans, len(messages), message_id)
-    messages.append({
-        "role":"assistant","content":ans,"tier":tier,"source":source,
-        "visual":visual,"id":message_id
-    })
-    save_chats_to_browser("save_after_reply")
+            thinking_ph.empty()
+            if not ans:
+                ans = "Sorry, something went wrong. Please try again."
+            stream_ph.markdown(ans)
+            if tier == "vision":
+                st.caption("🧠 Multimodal file analysis · " + str(source or "vision model"))
+            else:
+                show_badge(tier, source)
+            visual = visualization_kind(q)
+            message_id = hashlib.sha256(
+                f"{st.session_state.current_chat}:{time.time_ns()}:{q}".encode("utf-8")
+            ).hexdigest()[:16]
+            if visual:
+                render_interactive_lab(visual, message_id)
+            render_answer_downloads(ans, len(messages), message_id)
+        messages.append({
+            "role":"assistant","content":ans,"tier":tier,"source":source,
+            "visual":visual,"id":message_id
+        })
+        save_chats_to_browser("save_after_reply")
+
+    except Exception as exc:
+        logging.exception("SmartLoop chat request failed outside the answer pipeline: %s", exc)
+        # Never leave a submitted question without a visible assistant reply.
+        if not messages or messages[-1].get("role") != "user" or messages[-1].get("content") != q:
+            messages.append({"role": "user", "content": q})
+        failure_message = (
+            "I hit a temporary problem while preparing your answer. "
+            "Your question is saved—please try sending it again. "
+            "If this keeps happening, the app logs will show the exact error."
+        )
+        if thinking_ph is not None:
+            try:
+                thinking_ph.empty()
+            except Exception:
+                pass
+        with st.chat_message("assistant"):
+            st.markdown(failure_message)
+        if not messages or messages[-1].get("role") != "assistant":
+            messages.append({
+                "role": "assistant", "content": failure_message,
+                "tier": "error", "source": "Chat recovery"
+            })
+        save_chats_to_browser("save_recovered_reply")
