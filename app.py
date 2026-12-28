@@ -3574,20 +3574,29 @@ def run_smartloop_safely(question, grade, history, thinking_ph, stream_ph=None):
 # BADGE
 # =============================================================================
 def show_badge(tier, source):
-    # Keep provider and website names internal. Show students the answer method.
+    # Never expose the underlying model vendor. Provider-backed answers are
+    # presented under the SmartLoop AI product brand.
+    normalized_tier = str(tier or "").strip().lower().replace("_", "-")
     badges = {
         "pdf":   ("src-pdf",  "📖 Textbook Reference"),
-        "ai":    ("src-ai",   "💡 SmartLoop AI"),
+        "ai":    ("src-ai",   "✨ SmartLoop AI"),
+        "openai": ("src-ai", "✨ SmartLoop AI"),
+        "gemini": ("src-ai", "✨ SmartLoop AI"),
+        "google": ("src-ai", "✨ SmartLoop AI"),
+        "gpt": ("src-ai", "✨ SmartLoop AI"),
+        "vision": ("src-ai", "✨ SmartLoop AI"),
+        "vision-openai": ("src-ai", "✨ SmartLoop AI"),
+        "vision-gemini": ("src-ai", "✨ SmartLoop AI"),
         "ddg":   ("src-ddg",  "🌐 Sourced Data"),
         "wiki":  ("src-wiki", "🌐 Sourced Data"),
         "sourced": ("src-wiki", "🌐 Sourced Data"),
         "calc":  ("src-calc", "🧮 Calculator"),
-        "local": ("src-ai",   "✨ Practice Generator"),
-        "cache": ("src-ai",   "⚡ Knowledge Base"),
-        "starter": ("src-ai", "📘 SmartLoop Guide"),
+        "local": ("src-ai",   "✨ SmartLoop AI"),
+        "cache": ("src-ai",   "✨ SmartLoop AI"),
+        "starter": ("src-ai", "✨ SmartLoop AI"),
     }
-    if tier in badges:
-        cls, label = badges[tier]
+    if normalized_tier in badges:
+        cls, label = badges[normalized_tier]
         st.markdown(
             f'<span class="source-badge {cls}">{label}</span>',
             unsafe_allow_html=True
