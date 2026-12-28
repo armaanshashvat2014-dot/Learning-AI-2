@@ -19,7 +19,7 @@ def main():
     parser.add_argument("--validation-ratio", type=float, default=0.2,
                         help="Fraction of unique concepts held out (0.1 to 0.4).")
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--threshold", type=float, default=0.28)
+    parser.add_argument("--threshold", type=float, default=0.34)
     args = parser.parse_args()
 
     if not 0.1 <= args.validation_ratio <= 0.4:
