@@ -3490,6 +3490,86 @@ def smartloop(question, grade, history, thinking_ph, stream_ph=None):
         stream_ph.markdown(msg)
     return msg, "error", None
 
+
+# =============================================================================
+# CRASH-PROOF CHAT ENTRYPOINT
+# =============================================================================
+def run_smartloop_safely(question, grade, history, thinking_ph, stream_ph=None):
+    """Keep the chat alive if a provider or an unexpected pipeline step fails.
+
+    First let the normal multi-provider pipeline run. If anything escapes its
+    internal error handling, recover using deterministic/local knowledge before
+    showing a friendly unavailable message. Never expose a traceback to students.
+    """
+    try:
+        return smartloop(question, grade, history, thinking_ph, stream_ph)
+    except Exception as exc:
+        logging.exception("SmartLoop pipeline recovered from an unexpected failure: %s", exc)
+
+    target_grade = requested_grade(question) or grade
+
+    # Deterministic calculation and safety checks need no network or model.
+    try:
+        if is_pure_calc(question):
+            answer, tier = solve_math(question)
+            if answer:
+                if stream_ph:
+                    stream_ph.markdown(answer)
+                return answer, tier, "Offline calculator"
+        if is_bad_intent(question, ""):
+            answer = bad_intent_response(target_grade)
+            if stream_ph:
+                stream_ph.markdown(answer)
+            return answer, "", None
+    except Exception:
+        logging.exception("SmartLoop deterministic recovery failed")
+
+    # Prefer reviewed, locally trained knowledge when the query is a clear match.
+    try:
+        answer = answer_from_qa_model(question)
+        if answer and answer_matches_question(question, answer):
+            if stream_ph:
+                stream_ph.markdown(answer)
+            return answer, "local", "Reviewed offline knowledge"
+    except Exception:
+        logging.exception("Reviewed local QA recovery failed")
+
+    # Use indexed textbook evidence; never fabricate an answer when evidence is weak.
+    try:
+        candidates = keyword_search(question)
+        chunks = [chunk for _, chunk in candidates[:6]]
+        answer = answer_from_chunks(question, chunks) if chunks else None
+        if not answer and chunks:
+            answer = extract_answer_from_text(question, chunks, target_grade)
+        if answer and answer_matches_question(question, answer):
+            if stream_ph:
+                stream_ph.markdown(answer)
+            source = chunks[0].get("book") or chunks[0].get("file") or "Indexed textbook"
+            return answer, "local", source
+    except Exception:
+        logging.exception("Textbook recovery failed")
+
+    # Try independent public knowledge sources only after local recovery.
+    try:
+        answer, tier, source = answer_from_knowledge_sources(question)
+        if answer:
+            if stream_ph:
+                stream_ph.markdown(answer)
+            return answer, tier, source
+    except Exception:
+        logging.exception("Independent knowledge recovery failed")
+
+    message = (
+        "SmartLoop is temporarily in offline-safe mode. Its AI providers could not "
+        "complete this request, and I couldn't find enough matching information in "
+        "the local reviewed answers or textbooks. Your chat is still working—please "
+        "try again later or add the relevant textbook material. I won't guess."
+    )
+    if stream_ph:
+        stream_ph.markdown(message)
+    return message, "offline", "Safe fallback"
+
+
 # =============================================================================
 # BADGE
 # =============================================================================
@@ -3992,7 +4072,7 @@ if q:
                     "learning objectives, clear sections, an example, sample data where useful, "
                     "a Try it activity, checkpoint questions, and a recap. Keep it appropriate for the selected grade."
                 )
-            ans, tier, source = smartloop(
+            ans, tier, source = run_smartloop_safely(
                 lesson_prompt, st.session_state.grade, messages[:-1],
                 thinking_ph, stream_ph
             )
@@ -4016,7 +4096,7 @@ if q:
                     "and (9) a recap. Keep the level appropriate for the selected grade. "
                     "Never invent experimental measurements: label illustrative data as sample data."
                 )
-            ans, tier, source = smartloop(
+            ans, tier, source = run_smartloop_safely(
                 lesson_prompt, st.session_state.grade, messages[:-1],
                 thinking_ph, stream_ph
             )
