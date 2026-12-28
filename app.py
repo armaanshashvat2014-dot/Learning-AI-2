@@ -3452,6 +3452,16 @@ def smartloop(question, grade, history, thinking_ph, stream_ph=None):
             stream_ph.markdown(ans)
         return ans, tier, src
 
+    # Last online discovery pass: public educational search snippets with links.
+    # Brainly is treated as a destination for students to inspect, not a corpus
+    # to scrape or copy. MentorLoop EDU's own published Q&A is searched earlier.
+    update_phase(thinking_ph, "Searching public educational websites")
+    ans, tier, src = answer_from_education_web(question)
+    if ans:
+        if stream_ph:
+            stream_ph.markdown(ans)
+        return ans, tier, src
+
     # This is a UI-only fallback. Never pass it to the shared answer cache.
     msg = (
         "I couldn't produce a reliable answer this time. The AI providers may be "
