@@ -2041,6 +2041,8 @@ if "lesson_mode" not in st.session_state:
 # restarts and page refreshes without requiring an account.
 if "browser_chats_loaded" not in st.session_state:
     st.session_state.browser_chats_loaded = False
+if "rename_chat_target" not in st.session_state:
+    st.session_state.rename_chat_target = None
 
 stored_chat_data = streamlit_js_eval(
     js_expressions="""
@@ -3816,33 +3818,62 @@ with st.sidebar:
 
     if st.button("➕ New Chat", use_container_width=True, type="primary"):
         name = f"Chat {len(st.session_state.chats) + 1}"
+        while name in st.session_state.chats:
+            name = f"Chat {len(st.session_state.chats) + 1} ({len(st.session_state.chats) + 1})"
         st.session_state.chats[name] = []
         st.session_state.current_chat = name
+        save_chats_to_browser("new_chat")
         st.rerun()
 
     st.markdown("<div class='section-label'>💬 Chats</div>", unsafe_allow_html=True)
     for chat_name in list(reversed(list(st.session_state.chats.keys()))):
-        is_active  = (chat_name == st.session_state.current_chat)
-        col1, col2 = st.columns([0.82, 0.18], vertical_alignment="center")
-        msgs       = st.session_state.chats.get(chat_name, [])
-        first_user = next(
-            (m["content"] for m in msgs if m["role"] == "user"), chat_name
-        )
-        title = first_user[:22] + "..." if len(first_user) > 22 else first_user
+        is_active = (chat_name == st.session_state.current_chat)
+        col1, col2, col3 = st.columns([0.70, 0.15, 0.15], vertical_alignment="center")
         if col1.button(
-            f"{'🟢' if is_active else '💬'} {title}",
+            f"{'🟢' if is_active else '💬'} {chat_name[:26]}",
             key=f"ch_{chat_name}", use_container_width=True
         ):
             st.session_state.current_chat = chat_name
+            save_chats_to_browser("switch_chat")
             st.rerun()
-        if col2.button("🗑", key=f"dl_{chat_name}", use_container_width=True):
+        if col2.button("✏️", key=f"rn_{chat_name}", help="Rename chat", use_container_width=True):
+            st.session_state.rename_chat_target = chat_name
+            st.rerun()
+        if col3.button("🗑", key=f"dl_{chat_name}", help="Delete chat", use_container_width=True):
             if len(st.session_state.chats) > 1:
                 del st.session_state.chats[chat_name]
                 if st.session_state.current_chat == chat_name:
-                    st.session_state.current_chat = list(
-                        st.session_state.chats.keys()
-                    )[0]
+                    st.session_state.current_chat = next(iter(st.session_state.chats))
+                if st.session_state.rename_chat_target == chat_name:
+                    st.session_state.rename_chat_target = None
+                save_chats_to_browser("delete_chat")
                 st.rerun()
+
+        if st.session_state.rename_chat_target == chat_name:
+            with st.form(f"rename_chat_form_{hashlib.sha256(chat_name.encode()).hexdigest()[:10]}"):
+                renamed = st.text_input("New chat name", value=chat_name, max_chars=60)
+                rename_col1, rename_col2 = st.columns(2)
+                rename_save = rename_col1.form_submit_button("Save name", use_container_width=True)
+                rename_cancel = rename_col2.form_submit_button("Cancel", use_container_width=True)
+                if rename_save:
+                    new_name = renamed.strip()
+                    if not new_name:
+                        st.error("Chat name cannot be empty.")
+                    elif new_name != chat_name and new_name in st.session_state.chats:
+                        st.error("A chat with that name already exists.")
+                    else:
+                        rebuilt = {}
+                        for existing_name, existing_messages in st.session_state.chats.items():
+                            rebuilt[new_name if existing_name == chat_name else existing_name] = existing_messages
+                        st.session_state.chats = rebuilt
+                        if st.session_state.current_chat == chat_name:
+                            st.session_state.current_chat = new_name
+                        st.session_state.rename_chat_target = None
+                        save_chats_to_browser("rename_chat")
+                        st.rerun()
+                if rename_cancel:
+                    st.session_state.rename_chat_target = None
+                    st.rerun()
 
     st.divider()
     st.success(f"📚 {len(PDF_CHUNKS)} pages loaded")
@@ -4046,6 +4077,7 @@ if q:
     if image_preview:
         user_message["image_preview"] = image_preview
     messages.append(user_message)
+    save_chats_to_browser("save_user_message")
     with st.chat_message("user"):
         st.markdown(q)
         if uploaded_files:
