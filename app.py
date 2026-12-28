@@ -1116,7 +1116,7 @@ RELEVANCE_STOPWORDS = {
 def is_broad_learning_request(question):
     """Recognize subject-level requests where a tutor should invite a narrower topic."""
     q = re.sub(r"[^a-z0-9 ]", " ", str(question).lower())
-    q = re.sub(r"\\s+", " ", q).strip()
+    q = re.sub(r"\s+", " ", q).strip()
     subjects = (
         "physics", "chemistry", "biology", "science", "math", "mathematics",
         "history", "geography", "english", "computer science"
