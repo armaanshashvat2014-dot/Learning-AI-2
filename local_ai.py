@@ -129,44 +129,75 @@ def _features(text):
 
 
 def train_qa_retrieval(records, output_path):
-    """Build a tiny TF-IDF retrieval tutor from reviewed prompt/answer examples."""
-    valid = []
+    """Build a concept-aware TF-IDF retriever from reviewed examples.
+
+    Prompts are grouped by concept_id. Each concept gets one pooled profile,
+    so repeated paraphrases do not dominate scoring as separate documents.
+    """
+    grouped = defaultdict(list)
     for item in records:
         prompt = clean_training_text(item.get("prompt", ""))
         answer = str(item.get("ideal_answer", "")).strip()
-        if len(prompt) >= 8 and len(answer) >= 30:
-            valid.append({"prompt": prompt, "ideal_answer": answer,
-                          "source": str(item.get("source", "Reviewed learning examples"))[:120]})
-    if len(valid) < 5:
-        raise ValueError("Add at least 5 reviewed prompt/ideal_answer examples.")
+        concept_id = str(item.get("concept_id", "")).strip()
+        if len(prompt) >= 8 and len(answer) >= 30 and concept_id:
+            grouped[concept_id].append({
+                "prompt": prompt,
+                "ideal_answer": answer,
+                "source": str(item.get("source", "Reviewed learning examples"))[:120],
+                "subject": str(item.get("subject", ""))[:80],
+            })
+    if len(grouped) < 5:
+        raise ValueError("Add at least 5 reviewed concepts with concept_id values.")
+
+    concept_docs = []
     document_frequency = Counter()
-    for item in valid:
-        document_frequency.update(_features(item["prompt"]).keys())
-    total = len(valid)
+    for concept_id, examples in grouped.items():
+        # Pool all question wording for a concept into a single profile.
+        pooled = Counter()
+        for example in examples:
+            pooled.update(_features(example["prompt"]))
+        document_frequency.update(pooled.keys())
+        # All examples for one concept should share one reviewed answer.
+        answer_counts = Counter(example["ideal_answer"] for example in examples)
+        answer = answer_counts.most_common(1)[0][0]
+        source = next((e["source"] for e in examples if e["source"]), "Reviewed learning examples")
+        subject = next((e["subject"] for e in examples if e["subject"]), "")
+        concept_docs.append({
+            "concept_id": concept_id,
+            "profile": dict(pooled),
+            "ideal_answer": answer,
+            "source": source,
+            "subject": subject,
+            "example_count": len(examples),
+        })
+
+    total = len(concept_docs)
     idf = {term: round(math.log((1 + total) / (1 + count)) + 1, 6)
            for term, count in document_frequency.items()}
     model = {
-        "format": "smartloop-tfidf-qa-v1",
-        "documents": valid,
+        "format": "smartloop-concept-qa-v2",
+        "concepts": concept_docs,
         "idf": idf,
-        "training_examples": total,
-        "notice": "Retrieval model: returns reviewed answers; it does not generate new facts."
+        "training_concepts": total,
+        "training_examples": sum(len(v) for v in grouped.values()),
+        "notice": "Concept-aware retrieval: returns reviewed answers; it does not generate new facts."
     }
     os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
     with open(output_path, "w", encoding="utf-8") as handle:
         json.dump(model, handle, ensure_ascii=False)
-    return {"training_examples": total, "features": len(idf)}
+    return {"training_examples": model["training_examples"],
+            "concepts": total, "features": len(idf)}
 
 
 def answer_from_qa_model(question, model_path="data/models/qa_retrieval.json",
-                         threshold=0.28, min_margin=0.025):
-    """Return a reviewed answer only when TF-IDF similarity is sufficiently clear."""
+                         threshold=0.34, min_margin=0.06):
+    """Return a reviewed concept answer only when the best concept is a clear match."""
     if not os.path.isfile(model_path):
         return None
     try:
         with open(model_path, "r", encoding="utf-8") as handle:
             model = json.load(handle)
-        if model.get("format") != "smartloop-tfidf-qa-v1":
+        if model.get("format") != "smartloop-concept-qa-v2":
             return None
         idf = model.get("idf", {})
         query = _features(question)
@@ -175,22 +206,27 @@ def answer_from_qa_model(question, model_path="data/models/qa_retrieval.json",
         qvec = {term: count * idf.get(term, 1.0) for term, count in query.items()}
         qnorm = math.sqrt(sum(value * value for value in qvec.values())) or 1.0
         ranked = []
-        for item in model.get("documents", []):
-            doc = _features(item.get("prompt", ""))
-            dvec = {term: count * idf.get(term, 1.0) for term, count in doc.items()}
+        for concept in model.get("concepts", []):
+            profile = concept.get("profile", {})
+            dvec = {term: count * idf.get(term, 1.0) for term, count in profile.items()}
             dnorm = math.sqrt(sum(value * value for value in dvec.values())) or 1.0
-            score = sum(value * dvec.get(term, 0.0) for term, value in qvec.items()) / (qnorm * dnorm)
-            ranked.append((score, item))
+            cosine = sum(value * dvec.get(term, 0.0) for term, value in qvec.items()) / (qnorm * dnorm)
+            # A small query-coverage term rewards concepts matching the actual question.
+            matched = sum(1 for term in query if term in profile)
+            coverage = matched / max(1, len(query))
+            score = 0.85 * cosine + 0.15 * coverage
+            ranked.append((score, concept))
         ranked.sort(key=lambda pair: pair[0], reverse=True)
         if not ranked or ranked[0][0] < threshold:
             return None
         if len(ranked) > 1 and ranked[0][0] - ranked[1][0] < min_margin:
             return None
-        item = ranked[0][1]
-        return ("### From SmartLoop's reviewed offline examples 📘\\n\\n"
-                + item["ideal_answer"] + "\\n\\n"
-                + "**Source:** " + item.get("source", "Reviewed learning examples")
-                + "\\n\\n*Offline retrieval: this is a stored reviewed answer, not newly generated text.*")
-    except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
-        logging.warning("Local QA model unavailable: %s", exc)
+        concept = ranked[0][1]
+        subject = ("**Subject:** " + concept["subject"] + "\\n\\n") if concept.get("subject") else ""
+        return ("### From SmartLoop's reviewed offline knowledge 📘\\n\\n"
+                + subject + concept["ideal_answer"] + "\\n\\n"
+                + "**Reference concept:** " + concept["concept_id"] + "\\n"
+                + "**Source:** " + concept.get("source", "Reviewed learning examples")
+                + "\\n\\n*Offline concept retrieval: this is a stored reviewed answer, not newly generated text.*")
+    except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
         return None
