@@ -4093,11 +4093,16 @@ if q:
             st.caption("🔗 " + note)
         visual_mime = "image/jpeg" if visual_bytes else None
         image_preview = make_local_image_preview(visual_bytes) if visual_bytes else None
-        # Streamlit can rerun while browser-local persistence is syncing.\n        # Do not append the same submitted prompt twice to the active chat.\n        already_appended = bool(messages and messages[-1].get("role") == "user" and messages[-1].get("content") == q)\n        user_message = {"role": "user", "content": q}\n        if uploaded_files:
+        # Streamlit can rerun while browser-local persistence is syncing.
+        # Do not append the same submitted prompt twice to the active chat.
+        already_appended = bool(messages and messages[-1].get("role") == "user" and messages[-1].get("content") == q)
+        user_message = {"role": "user", "content": q}\n        if uploaded_files:
             user_message["attachments"] = [f.name for f in uploaded_files]
         if image_preview:
             user_message["image_preview"] = image_preview
-        if not already_appended:\n            messages.append(user_message)\n        save_chats_to_browser("save_user_message")
+        if not already_appended:
+            messages.append(user_message)
+        save_chats_to_browser("save_user_message")
         with st.chat_message("user"):
             st.markdown(q)
             if uploaded_files:
@@ -4135,7 +4140,8 @@ if q:
                     )
                 ans, tier, source = run_smartloop_safely(
                     lesson_prompt, st.session_state.grade, messages[:-1],
-                    thinking_ph, None\n                )
+                    thinking_ph, None
+                )
                 if web_context and uploaded_files:
                     source = "Uploaded files + opened web links · " + str(source or "document")
                 elif web_context:
@@ -4158,7 +4164,8 @@ if q:
                     )
                 ans, tier, source = run_smartloop_safely(
                     lesson_prompt, st.session_state.grade, messages[:-1],
-                    thinking_ph, None\n                )
+                    thinking_ph, None
+                )
             thinking_ph.empty()
             if not ans:
                 ans = "Sorry, something went wrong. Please try again."
