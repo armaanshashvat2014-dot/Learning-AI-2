@@ -4103,7 +4103,8 @@ if q:
             user_message["image_preview"] = image_preview
         if not already_appended:
             messages.append(user_message)
-        save_chats_to_browser("save_user_message")
+        # Defer browser-local persistence until the assistant reply is appended.
+        # Calling the JS storage component here can trigger a Streamlit rerun mid-generation.
         with st.chat_message("user"):
             st.markdown(q)
             if uploaded_files:
