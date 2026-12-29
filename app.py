@@ -1967,7 +1967,13 @@ def load_all_pdfs(grade):
         f for f in os.listdir(".")
         if f.lower().endswith(".pdf") and os.path.isfile(f)
     )
-    grade_files = pdf_files
+    # Index only the selected grade's books (plus files with no grade in
+    # their filename). Loading every grade's PDFs made cold starts unnecessarily
+    # slow, even though retrieval filters by the active grade later.
+    grade_files = [
+        f for f in pdf_files
+        if infer_book_metadata(f)["grade"] in (None, grade)
+    ]
 
     # Avoid indexing duplicate *_Sci aliases when their base PDF is present.
     available = set(pdf_files)
