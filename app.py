@@ -4081,6 +4081,11 @@ if q:
     thinking_ph = None
     try:
         messages = st.session_state.chats[st.session_state.current_chat]
+        # Detect an already-saved prompt before appending or rendering it.
+        already_appended = bool(
+            messages and messages[-1].get("role") == "user"
+            and messages[-1].get("content") == q
+        )
         # Render the submitted prompt before potentially slow file/web preprocessing.
         image_preview = None
         user_message = {"role": "user", "content": q}
@@ -4107,14 +4112,8 @@ if q:
         image_preview = make_local_image_preview(visual_bytes) if visual_bytes else None
         if image_preview and messages and messages[-1].get("role") == "user":
             messages[-1]["image_preview"] = image_preview
-        # Streamlit can rerun while browser-local persistence is syncing.
-        # Do not append the same submitted prompt twice to the active chat.
-        already_appended = bool(messages and messages[-1].get("role") == "user" and messages[-1].get("content") == q)
-        user_message = {"role": "user", "content": q}
-        if uploaded_files:
-            user_message["attachments"] = [f.name for f in uploaded_files]
-        if image_preview:
-            user_message["image_preview"] = image_preview
+        if image_preview and messages and messages[-1].get("role") == "user":
+            messages[-1]["image_preview"] = image_preview
         # Defer browser-local persistence until the assistant reply is appended.
         # Calling the JS storage component here can trigger a Streamlit rerun mid-generation.
         if visual_bytes:
