@@ -4081,6 +4081,18 @@ if q:
     thinking_ph = None
     try:
         messages = st.session_state.chats[st.session_state.current_chat]
+        # Render the submitted prompt before potentially slow file/web preprocessing.
+        image_preview = None
+        user_message = {"role": "user", "content": q}
+        if uploaded_files:
+            user_message["attachments"] = [f.name for f in uploaded_files]
+        if not already_appended:
+            messages.append(user_message)
+        with st.chat_message("user"):
+            st.markdown(q)
+            if uploaded_files:
+                st.caption("📎 " + " · ".join(f.name for f in uploaded_files))
+
         document_context, visual_bytes, file_notes = read_uploaded_material(
             uploaded_files if not suggested_q else []
         )
@@ -4093,6 +4105,8 @@ if q:
             st.caption("🔗 " + note)
         visual_mime = "image/jpeg" if visual_bytes else None
         image_preview = make_local_image_preview(visual_bytes) if visual_bytes else None
+        if image_preview and messages and messages[-1].get("role") == "user":
+            messages[-1]["image_preview"] = image_preview
         # Streamlit can rerun while browser-local persistence is syncing.
         # Do not append the same submitted prompt twice to the active chat.
         already_appended = bool(messages and messages[-1].get("role") == "user" and messages[-1].get("content") == q)
@@ -4101,16 +4115,10 @@ if q:
             user_message["attachments"] = [f.name for f in uploaded_files]
         if image_preview:
             user_message["image_preview"] = image_preview
-        if not already_appended:
-            messages.append(user_message)
         # Defer browser-local persistence until the assistant reply is appended.
         # Calling the JS storage component here can trigger a Streamlit rerun mid-generation.
-        with st.chat_message("user"):
-            st.markdown(q)
-            if uploaded_files:
-                st.caption("📎 " + " · ".join(f.name for f in uploaded_files))
-            if visual_bytes:
-                st.image(visual_bytes, caption="Visual pages / sampled video frames sent for analysis", use_container_width=True)
+        if visual_bytes:
+            st.image(visual_bytes, caption="Visual pages / sampled video frames sent for analysis", use_container_width=True)
         with st.chat_message("assistant"):
             thinking_ph = st.empty()
             stream_ph   = st.empty()
