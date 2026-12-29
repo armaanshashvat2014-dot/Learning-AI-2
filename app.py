@@ -4211,3 +4211,5 @@ if q:
                 "tier": "error", "source": "Chat recovery"
             })
         save_chats_to_browser("save_recovered_reply")
+
+# Deployment refresh: 2026-12-29
