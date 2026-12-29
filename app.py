@@ -4096,7 +4096,8 @@ if q:
         # Streamlit can rerun while browser-local persistence is syncing.
         # Do not append the same submitted prompt twice to the active chat.
         already_appended = bool(messages and messages[-1].get("role") == "user" and messages[-1].get("content") == q)
-        user_message = {"role": "user", "content": q}\n        if uploaded_files:
+        user_message = {"role": "user", "content": q}
+        if uploaded_files:
             user_message["attachments"] = [f.name for f in uploaded_files]
         if image_preview:
             user_message["image_preview"] = image_preview
