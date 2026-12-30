@@ -31,7 +31,12 @@ def auth_expression(nonce):
       const app = appSdk.getApps().length ? appSdk.getApp() : appSdk.initializeApp(cfg);
       const auth = authSdk.getAuth(app);
       await authSdk.setPersistence(auth, authSdk.browserLocalPersistence);
-      const user = auth.currentUser;
+      const user = await new Promise(resolve => {
+        const unsubscribe = authSdk.onAuthStateChanged(auth, currentUser => {
+          unsubscribe();
+          resolve(currentUser);
+        }, () => resolve(null));
+      });
       if (user) {{
         const idToken = await user.getIdToken();
         return {{status:'signed_in', uid:user.uid, name:user.displayName || '', email:user.email || '', photo:user.photoURL || '', idToken}};
@@ -140,12 +145,16 @@ def save_user_chats(auth, chats):
                 response.raise_for_status()
 
 def sign_out_expression(nonce):
-    return """
-    (async () => {
-      const authSdk = await import('https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js');
+    config = json.dumps(FIREBASE_CONFIG)
+    return f"""
+    (async () => {{
+      const cfg = {config};
       const appSdk = await import('https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js');
-      const app = appSdk.getApps().length ? appSdk.getApp() : null;
-      if (app) await authSdk.signOut(authSdk.getAuth(app));
-      return {status:'signed_out'};
-    })()
+      const authSdk = await import('https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js');
+      const app = appSdk.getApps().length ? appSdk.getApp() : appSdk.initializeApp(cfg);
+      const auth = authSdk.getAuth(app);
+      await authSdk.setPersistence(auth, authSdk.browserLocalPersistence);
+      await authSdk.signOut(auth);
+      return {{status:'signed_out'}};
+    }})()
     """
