@@ -4,7 +4,7 @@ SmartLoop uses Firebase Authentication (Google provider) and Cloud Firestore. It
 
 ## One-time Firebase Console setup
 
-1. Open project **mentorloop-55a37**.
+1. Open project **mentorloop-premiere**.
 2. In **Authentication → Sign-in method**, enable **Google** and save.
 3. In **Authentication → Settings → Authorized domains**, add the exact Streamlit app host (for example, `learning-ai-2.streamlit.app`; use the actual deployed hostname).
 4. In **Firestore Database**, create the default database if it does not already exist.
