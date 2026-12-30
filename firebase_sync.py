@@ -10,13 +10,13 @@ import streamlit as st
 from streamlit_js_eval import streamlit_js_eval
 
 FIREBASE_CONFIG = {
-    "apiKey": "AIzaSyBOP356DMuNyWQyHDbksw0i_dWXfXsbQvI",
-    "authDomain": "mentorloop-55a37.firebaseapp.com",
-    "projectId": "mentorloop-55a37",
-    "storageBucket": "mentorloop-55a37.firebasestorage.app",
-    "messagingSenderId": "322053863438",
-    "appId": "1:322053863438:web:c05dcb365853e04573a45f",
-    "measurementId": "G-PFT8KKBG4Q",
+    "apiKey": "AIzaSyAltyInwHSCxX3Mi9LjjPUs1767uo70gDQ",
+    "authDomain": "mentorloop-premiere.firebaseapp.com",
+    "projectId": "mentorloop-premiere",
+    "storageBucket": "mentorloop-premiere.firebasestorage.app",
+    "messagingSenderId": "55345483492",
+    "appId": "1:55345483492:web:47407fdbd92a2278aea6f1",
+    "measurementId": "G-HDEM9YEBKQ",
 }
 PROJECT_ID = FIREBASE_CONFIG["projectId"]
 BASE_URL = f"https://firestore.googleapis.com/v1/projects/{PROJECT_ID}/databases/(default)/documents"
