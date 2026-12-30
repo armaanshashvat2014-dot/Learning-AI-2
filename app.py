@@ -3860,6 +3860,7 @@ with st.sidebar:
                 st.session_state.pop("firebase_auth", None)
                 st.session_state.pop("firebase_chats_loaded_uid", None)
                 st.session_state.pop("firebase_last_saved_hash", None)
+                st.session_state["firebase_auth_widget_version"] = st.session_state.get("firebase_auth_widget_version", 0) + 1
                 st.rerun()
     elif isinstance(auth_result, dict) and auth_result.get("status") == "error":
         st.error("Google sign-in failed: " + str(auth_result.get("message", "Please try again"))[:180])
