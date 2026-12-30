@@ -3241,11 +3241,11 @@ def mentorloop_community_answer(question):
     return None
 
 
-def is_creation_request(question):
-    """Keep user-requested creations out of the shared answer cache."""
+def is_creation_request(question, history=None):
+    """Detect direct creation requests and short follow-ups to earlier creation requests."""
     q = re.sub(r"[^a-z0-9 ]+", " ", str(question).lower())
     q = re.sub(r"\s+", " ", q).strip()
-    return bool(re.search(
+    direct_creation = bool(re.search(
         r"\b(?:make|create|write|draft|generate|design|build|compose|"
         r"draw|code|program|develop|produce|prepare)\b"
         r".{0,100}\b(?:me|a|an|the|some|one|new|another|"
@@ -3255,14 +3255,53 @@ def is_creation_request(question):
         r"schedule|template|example|paragraph|dialogue)\b",
         q
     ))
+    if direct_creation:
+        return True
 
-def cloudflare_save_answer(question, answer, grade):
+    # Resolve prompts such as "make it", "do it", or "build that"
+    # against the preceding turns rather than treating them as standalone facts.
+    follow_up_creation = bool(re.search(
+        r"\b(?:make|create|write|draft|generate|design|build|compose|"
+        r"draw|code|program|develop|produce|prepare|do|turn)\b"
+        r".{0,45}\b(?:it|that|this|one|another|same)\b",
+        q
+    ))
+    if not follow_up_creation:
+        return False
+    prior_user_prompts = [
+        str(item.get("content", "")) for item in (history or [])
+        if isinstance(item, dict) and item.get("role") == "user"
+    ]
+    if not prior_user_prompts:
+        return True
+    prior = prior_user_prompts[-1].lower()
+    creation_context = bool(re.search(
+        r"\b(?:make|create|write|draft|generate|design|build|compose|"
+        r"draw|code|program|develop|produce|prepare)\b"
+        r".{0,100}\b(?:me|a|an|the|some|one|new|another|"
+        r"story|poem|letter|essay|speech|worksheet|test|quiz|"
+        r"questions|passage|text|article|script|website|app|"
+        r"game|project|plan|poster|presentation|image|logo|"
+        r"schedule|template|example|paragraph|dialogue)\b",
+        prior
+    ))
+    # Also treat a follow-up as creation when the preceding prompt describes
+    # an artifact the user wants made, even if it was phrased as a question.
+    artifact_context = bool(re.search(
+        r"\b(?:website|app|game|script|story|poem|letter|essay|speech|"
+        r"worksheet|test|quiz|passage|text|article|poster|presentation|"
+        r"image|logo|project|template|schedule|paragraph|dialogue)\b",
+        prior
+    ))
+    return creation_context or artifact_context
+
+def cloudflare_save_answer(question, answer, grade, history=None):
     """Save only substantive, relevant AI answers; cache failure never breaks chat."""
     if not ANSWER_CACHE_URL or not ANSWER_CACHE_TOKEN:
         return False
     answer = str(answer or "").strip()
     question = str(question or "").strip()
-    if is_creation_request(question):
+    if is_creation_request(question, history):
         return False
     low_answer = answer.lower()
     if (low_answer in {
@@ -3320,7 +3359,7 @@ def smartloop(question, grade, history, thinking_ph, stream_ph=None):
     update_phase(thinking_ph, "Searching MentorLoop EDU community answers")
     community_answer = mentorloop_community_answer(question)
     if community_answer:
-        cloudflare_save_answer(question, community_answer, target_grade)
+        cloudflare_save_answer(question, community_answer, target_grade, history)
         if stream_ph:
             stream_ph.markdown(community_answer)
         return community_answer, "community", "MentorLoop EDU Q&A"
@@ -3353,7 +3392,7 @@ def smartloop(question, grade, history, thinking_ph, stream_ph=None):
             if strong_chunks and context_is_relevant(question, strong_chunks):
                 local_answer = extract_answer_from_text(question, strong_chunks, target_grade)
                 if local_answer and len(local_answer) >= 80:
-                    cloudflare_save_answer(question, local_answer, target_grade)
+                    cloudflare_save_answer(question, local_answer, target_grade, history)
                     if stream_ph:
                         stream_ph.markdown(local_answer)
                     source = strong_chunks[0].get("book") or strong_chunks[0].get("file")
@@ -3420,7 +3459,7 @@ def smartloop(question, grade, history, thinking_ph, stream_ph=None):
             f"{broad_subject.title()} is a subject we can break into smaller ideas. "
             "I'll explain each idea clearly, with examples and a quick check."
         )
-        cloudflare_save_answer(question, msg, target_grade)
+        cloudflare_save_answer(question, msg, target_grade, history)
         if stream_ph:
             stream_ph.markdown(msg)
         return msg, "starter", None
@@ -3440,7 +3479,7 @@ def smartloop(question, grade, history, thinking_ph, stream_ph=None):
         for source_fn in science_sources:
             sourced_answer, sourced_tier, _ = source_fn(question)
             if sourced_answer and len(str(sourced_answer).strip()) >= 45:
-                cloudflare_save_answer(question, sourced_answer, target_grade)
+                cloudflare_save_answer(question, sourced_answer, target_grade, history)
                 if stream_ph:
                     stream_ph.markdown(sourced_answer)
                 return sourced_answer, sourced_tier, "Sourced Data"
@@ -3474,7 +3513,7 @@ def smartloop(question, grade, history, thinking_ph, stream_ph=None):
     if pdf_relevant and good_chunks:
         ans, tier, src = answer_from_pdf(question, intent, good_chunks, target_grade, history, stream_ph)
         if ans:
-            cloudflare_save_answer(question, ans, target_grade)
+            cloudflare_save_answer(question, ans, target_grade, history)
             return ans, tier, src
 
     # Optional CPU-only local generative model. It is enabled only when a
@@ -3495,13 +3534,13 @@ def smartloop(question, grade, history, thinking_ph, stream_ph=None):
 
     ans, tier, src = answer_from_ai(question, intent, target_grade, history, stream_ph)
     if ans:
-        cloudflare_save_answer(question, ans, target_grade)
+        cloudflare_save_answer(question, ans, target_grade, history)
         return ans, tier, src
 
     update_phase(thinking_ph, "Searching independent knowledge sources")
     ans, tier, src = answer_from_knowledge_sources(question)
     if ans:
-        cloudflare_save_answer(question, ans, target_grade)
+        cloudflare_save_answer(question, ans, target_grade, history)
         if stream_ph:
             stream_ph.markdown(ans)
         return ans, tier, src
