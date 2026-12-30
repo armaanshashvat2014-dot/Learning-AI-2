@@ -3837,8 +3837,8 @@ with st.sidebar:
             try:
                 cloud_chats = load_user_chats(auth_result)
                 local_chats = st.session_state.chats
-                merged_chats = dict(cloud_chats)
-                merged_chats.update(local_chats)
+                merged_chats = dict(local_chats)
+                merged_chats.update(cloud_chats)
                 st.session_state.chats = merged_chats or {"Chat 1": []}
                 if st.session_state.current_chat not in st.session_state.chats:
                     st.session_state.current_chat = next(iter(st.session_state.chats))
