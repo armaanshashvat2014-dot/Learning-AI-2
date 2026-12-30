@@ -31,12 +31,12 @@ def auth_expression(nonce):
       const app = appSdk.getApps().length ? appSdk.getApp() : appSdk.initializeApp(cfg);
       const auth = authSdk.getAuth(app);
       await authSdk.setPersistence(auth, authSdk.browserLocalPersistence);
-      const user = await new Promise(resolve => {
-        const unsubscribe = authSdk.onAuthStateChanged(auth, currentUser => {
+      const user = await new Promise(resolve => {{
+        const unsubscribe = authSdk.onAuthStateChanged(auth, currentUser => {{
           unsubscribe();
           resolve(currentUser);
-        }, () => resolve(null));
-      });
+        }}, () => resolve(null));
+      }});
       if (user) {{
         const idToken = await user.getIdToken();
         return {{status:'signed_in', uid:user.uid, name:user.displayName || '', email:user.email || '', photo:user.photoURL || '', idToken}};
