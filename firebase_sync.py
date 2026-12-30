@@ -138,3 +138,14 @@ def save_user_chats(auth, chats):
             response = requests.delete(f"{collection}/{doc_id}", headers=headers, timeout=15)
             if response.status_code not in (200, 204, 404):
                 response.raise_for_status()
+
+def sign_out_expression(nonce):
+    return """
+    (async () => {
+      const authSdk = await import('https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js');
+      const appSdk = await import('https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js');
+      const app = appSdk.getApps().length ? appSdk.getApp() : null;
+      if (app) await authSdk.signOut(authSdk.getAuth(app));
+      return {status:'signed_out'};
+    })()
+    """
