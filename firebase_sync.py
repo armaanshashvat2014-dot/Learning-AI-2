@@ -54,6 +54,7 @@ def auth_expression():
       button.style.cssText = 'box-sizing:border-box;display:flex;align-items:center;justify-content:center;width:100%;min-height:46px;padding:0 16px;border:1px solid rgba(148,163,184,.55);border-radius:12px;background:linear-gradient(135deg,#ffffff 0%,#f3f6fb 100%);color:#172033;font-size:14px;font-weight:700;letter-spacing:.1px;cursor:pointer;box-shadow:0 2px 8px rgba(15,23,42,.10);transition:transform .15s ease,box-shadow .15s ease,border-color .15s ease;';
       button.addEventListener('mouseenter', () => {{ button.style.transform='translateY(-1px)'; button.style.boxShadow='0 5px 14px rgba(15,23,42,.16)'; button.style.borderColor='#94a3b8'; }});
       button.addEventListener('mouseleave', () => {{ button.style.transform='none'; button.style.boxShadow='0 2px 8px rgba(15,23,42,.10)'; button.style.borderColor='rgba(148,163,184,.55)'; }});
+      const originalButtonHtml = button.innerHTML;
       root.appendChild(button);
       document.body.replaceChildren(root);
       if (typeof setFrameHeight === 'function') setFrameHeight(56);
@@ -70,8 +71,15 @@ def auth_expression():
           }} catch (error) {{
             button.disabled = false;
             button.style.opacity = '1';
-            button.textContent = 'Try Google sign-in again';
-            resolve({{status:'error', message:error.message || 'Google sign-in failed'}});
+            button.innerHTML = originalButtonHtml;
+            let errorNote = root.querySelector('[data-auth-error]');
+            if (!errorNote) {{
+              errorNote = document.createElement('div');
+              errorNote.setAttribute('data-auth-error', 'true');
+              errorNote.style.cssText = 'margin-top:7px;color:#dc2626;font-size:12px;text-align:center;';
+              root.appendChild(errorNote);
+            }}
+            errorNote.textContent = error.message || 'Google sign-in failed. Please try again.';
           }}
         }});
       }});
