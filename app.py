@@ -3244,18 +3244,17 @@ def mentorloop_community_answer(question):
 def is_creation_request(question):
     """Keep user-requested creations out of the shared answer cache."""
     q = re.sub(r"[^a-z0-9 ]+", " ", str(question).lower())
-    q = re.sub(r"\\s+", " ", q).strip()
+    q = re.sub(r"\s+", " ", q).strip()
     return bool(re.search(
-        r"\\b(?:make|create|write|draft|generate|design|build|compose|"
-        r"draw|code|program|develop|produce|prepare)\\b"
-        r".{0,100}\\b(?:me|a|an|the|some|one|new|another|"
+        r"\b(?:make|create|write|draft|generate|design|build|compose|"
+        r"draw|code|program|develop|produce|prepare)\b"
+        r".{0,100}\b(?:me|a|an|the|some|one|new|another|"
         r"story|poem|letter|essay|speech|worksheet|test|quiz|"
         r"questions|passage|text|article|script|website|app|"
         r"game|project|plan|poster|presentation|image|logo|"
-        r"schedule|template|example|paragraph|dialogue)\\b",
+        r"schedule|template|example|paragraph|dialogue)\b",
         q
     ))
-
 
 def cloudflare_save_answer(question, answer, grade):
     """Save only substantive, relevant AI answers; cache failure never breaks chat."""
