@@ -15,6 +15,7 @@ from openai import OpenAI
 from google import genai
 from PIL import Image
 from streamlit_js_eval import streamlit_js_eval
+from firebase_sync import auth_widget, load_user_chats, save_user_chats, sign_out_expression
 from local_ai import answer_from_chunks, answer_from_qa_model
 from local_llm import answer_from_local_llm
 
@@ -2114,6 +2115,17 @@ def save_chats_to_browser(key_prefix="save"):
         key=f"{key_prefix}_smartloop_chats_{payload_key}"
     )
 
+    # Sync changed conversations to the signed-in user's private Firestore collection.
+    firebase_auth = st.session_state.get("firebase_auth")
+    if firebase_auth and firebase_auth.get("idToken"):
+        if st.session_state.get("firebase_last_saved_hash") != payload_key:
+            try:
+                save_user_chats(firebase_auth, st.session_state.chats)
+                st.session_state.firebase_last_saved_hash = payload_key
+                st.session_state.firebase_sync_error = ""
+            except Exception as firebase_error:
+                st.session_state.firebase_sync_error = str(firebase_error)[:240]
+
 if st.session_state.browser_chats_loaded:
     save_chats_to_browser()
 
@@ -3816,6 +3828,45 @@ with st.sidebar:
         f"</span></div>",
         unsafe_allow_html=True
     )
+    st.markdown("<div class='section-label'>☁️ SmartLoop account</div>", unsafe_allow_html=True)
+    auth_result = auth_widget()
+    if isinstance(auth_result, dict) and auth_result.get("status") == "signed_in":
+        previous_auth = st.session_state.get("firebase_auth", {})
+        st.session_state.firebase_auth = auth_result
+        if st.session_state.get("firebase_chats_loaded_uid") != auth_result.get("uid"):
+            try:
+                cloud_chats = load_user_chats(auth_result)
+                local_chats = st.session_state.chats
+                merged_chats = dict(cloud_chats)
+                merged_chats.update(local_chats)
+                st.session_state.chats = merged_chats or {"Chat 1": []}
+                if st.session_state.current_chat not in st.session_state.chats:
+                    st.session_state.current_chat = next(iter(st.session_state.chats))
+                st.session_state.firebase_chats_loaded_uid = auth_result.get("uid")
+                st.session_state.firebase_last_saved_hash = None
+                save_chats_to_browser("firebase_initial_sync")
+                st.success("Signed in. Your chats are syncing to Firestore.")
+            except Exception as firebase_error:
+                st.error("Firestore sync failed: " + str(firebase_error)[:220])
+        st.caption("Signed in as " + (auth_result.get("email") or auth_result.get("name") or "Google account"))
+        if st.button("Sign out", key="smartloop_firebase_signout", use_container_width=True):
+            try:
+                streamlit_js_eval(
+                    js_expressions=sign_out_expression(int(time.time() * 1000)),
+                    key=f"smartloop_firebase_signout_js_{int(time.time() * 1000)}",
+                    want_output=True,
+                )
+            finally:
+                st.session_state.pop("firebase_auth", None)
+                st.session_state.pop("firebase_chats_loaded_uid", None)
+                st.session_state.pop("firebase_last_saved_hash", None)
+                st.rerun()
+    elif isinstance(auth_result, dict) and auth_result.get("status") == "error":
+        st.error("Google sign-in failed: " + str(auth_result.get("message", "Please try again"))[:180])
+    else:
+        st.caption("Sign in with Google to sync your AI chats across devices.")
+    if st.session_state.get("firebase_sync_error"):
+        st.warning("Firestore sync issue: " + st.session_state.firebase_sync_error)
     st.divider()
 
     st.markdown("<div class='section-label'>🎯 Active Grade</div>", unsafe_allow_html=True)
