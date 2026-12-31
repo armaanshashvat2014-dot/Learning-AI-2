@@ -127,7 +127,8 @@ def _headers(auth):
     return {"Authorization": f"Bearer {auth['idToken']}", "Content-Type": "application/json"}
 
 def load_user_chats(auth):
-    url = f"{BASE_URL}/users/{auth['uid']}/chats"
+    # All SmartLoop conversations live under the dedicated top-level "AI chats" collection.
+    url = f"{BASE_URL}/AI%20chats/{auth['uid']}/chats"
     response = requests.get(url, headers=_headers(auth), params={"pageSize": 300}, timeout=15)
     if response.status_code == 404:
         return {}
@@ -142,7 +143,8 @@ def load_user_chats(auth):
     return chats
 
 def save_user_chats(auth, chats):
-    collection = f"{BASE_URL}/users/{auth['uid']}/chats"
+    # Keep each account's conversations isolated inside the dedicated "AI chats" collection.
+    collection = f"{BASE_URL}/AI%20chats/{auth['uid']}/chats"
     headers = _headers(auth)
     existing = requests.get(collection, headers=headers, params={"pageSize": 300}, timeout=15)
     if existing.status_code not in (200, 404):
