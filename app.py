@@ -2419,9 +2419,52 @@ def update_phase(ph, text):
 </div>""", unsafe_allow_html=True)
 
 # =============================================================================
+# CONTEXT SELECTION
+# =============================================================================
+def select_relevant_history(question, history):
+    """Keep history focused on the active task; avoid dragging in an older test."""
+    items = [m for m in (history or []) if isinstance(m, dict)
+             and m.get("role") in {"user", "assistant"}]
+    q = re.sub(r"[^a-z0-9 ]+", " ", str(question).lower())
+    q = re.sub(r"\\s+", " ", q).strip()
+
+    # Short answer-key/solution follow-ups refer to the newest generated test,
+    # not an older test that happens to appear elsewhere in the conversation.
+    asks_for_test_answers = bool(re.search(
+        r"\\b(?:answers?|answer key|solutions?|solve these|solve the test|"
+        r"marking scheme|worked solutions?)\\b", q
+    )) and bool(re.search(r"\\b(?:test|maths?|mathematics|questions?|worksheet|quiz|paper)\\b", q)
+                or q in {"answers", "answer key", "solutions", "solve these", "give answers"})
+
+    if asks_for_test_answers:
+        test_markers = re.compile(
+            r"\\b(?:test|worksheet|quiz|practice questions|exam paper|"
+            r"answer key|section a|section b)\\b|(?:^|\\n)\\s*1[.)]",
+            re.I
+        )
+        for index in range(len(items) - 1, -1, -1):
+            item = items[index]
+            if item.get("role") == "assistant" and test_markers.search(
+                    str(item.get("content", ""))):
+                start = max(0, index - 1)
+                return items[start:index + 1]
+
+    # For ordinary follow-ups, retain only the latest two exchanges. A clearly
+    # new standalone request should not inherit older task content.
+    is_contextual = bool(re.search(
+        r"\\b(?:it|that|this|those|these|same|above|previous|continue|"
+        r"more|another|again|answers?|answer key|explain why)\\b", q
+    ))
+    if is_contextual:
+        return items[-4:]
+    return []
+
+
+# =============================================================================
 # UNDERSTAND INTENT
 # =============================================================================
 def understand_intent(question, history):
+    history = select_relevant_history(question, history)
     hist = "".join([
         f"{'Student' if m['role']=='user' else 'AI'}: {m.get('content','')[:150]}\n"
         for m in history[-4:]
@@ -2744,6 +2787,7 @@ def generate_questions(question, chunks, grade, history, stream_ph=None):
 # TIER 1 — PDF ANSWER
 # =============================================================================
 def answer_from_pdf(question, intent, chunks, grade, history, stream_ph=None):
+    history = select_relevant_history(question, history)
     src     = chunks[0]["file"]
     style   = grade_style(grade)
     hist    = "".join([
@@ -2798,6 +2842,7 @@ def answer_from_pdf(question, intent, chunks, grade, history, stream_ph=None):
 # TIER 2 — AI ANSWER
 # =============================================================================
 def answer_from_ai(question, intent, grade, history, stream_ph=None):
+    history = select_relevant_history(question, history)
     style    = grade_style(grade)
     messages = [
         {
@@ -3352,6 +3397,10 @@ def cloudflare_save_answer(question, answer, grade, history=None):
         return False
 
 def smartloop(question, grade, history, thinking_ph, stream_ph=None):
+
+    # Keep the active task context only; do not let an older test contaminate
+    # a request for answers to the newest test or a fresh standalone question.
+    history = select_relevant_history(question, history)
 
     # A grade written in the request takes priority for that answer only.
     target_grade = requested_grade(question) or grade
