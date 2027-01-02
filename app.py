@@ -4236,7 +4236,7 @@ uploaded_files = st.file_uploader(
     type=SUPPORTED_UPLOAD_TYPES,
     accept_multiple_files=True,
     key="smartloop_material_upload",
-    help="Supports PDF, DOCX, PPTX, XLSX, CSV, TXT, Markdown, images and common video formats. Up to 50 MB per file. Files are sent to the configured AI provider when you ask a question; they are not committed to GitHub."
+    help="Supports PDF, DOCX, PPTX, XLSX, CSV, TXT, Markdown, images and common video formats. Up to 500 MB per file. Files are sent to the configured AI provider when you ask a question; they are not committed to GitHub."
 )
 if uploaded_files:
     st.caption("Selected: " + " · ".join(f.name for f in uploaded_files))
