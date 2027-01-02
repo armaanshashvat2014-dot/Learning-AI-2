@@ -1496,7 +1496,7 @@ def read_uploaded_material(uploads):
         ext = os.path.splitext(name.lower())[1].lstrip(".")
         raw = upload.getvalue()
         if len(raw) > MAX_UPLOAD_BYTES:
-            file_notes.append(f"{name}: skipped because it exceeds the 50 MB per-file limit.")
+            file_notes.append(f"{name}: skipped because it exceeds the 500 MB per-file limit.")
             continue
         try:
             if ext in {"png", "jpg", "jpeg", "webp"}:
